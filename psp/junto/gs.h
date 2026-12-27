@@ -197,7 +197,7 @@ static void hud_escala(void)
 {
     enum { NG = 24 }; Grupo G[NG], g; int ng = 0;
     for (int paso = 0; paso < 2; paso++) {
-        for (int i = tod0; i < nod; i++) { Orden *o = &od[i]; if (o->que || (o->rec[1] - o->rec[0] < 500 && o->rec[1])) continue; int m = o->prim == 6 || o->prim == 1 || o->prim == 2 ? 2 : 3;
+        for (int i = tod0; i < nod; i++) { Orden *o = &od[i]; if (o->que || (o->rec[1] - o->rec[0] < 400 && o->rec[1])) continue; if (paso && o->rec[1] && o->rec[1] - o->rec[0] < 500) { o->rec[0] = 0; o->rec[1] = 511; } /* el texto de la ayuda trae su ventana (44 a 468): crece con su cuadro */ int m = o->prim == 6 || o->prim == 1 || o->prim == 2 ? 2 : 3;
             for (int k = 0; k + m <= o->nv; k += m) { if (!hud_pieza(o, k, m, &g)) continue; int q = 0;
                 if (!paso) { while (q < ng && !hud_toca(G + q, &g)) q++; if (q < ng) hud_une(G + q, &g); else if (ng < NG) G[ng++] = g; else hud_une(G + NG - 1, &g); continue; }
                 while (q < ng - 1 && !(g.x0 >= G[q].x0 && g.x1 <= G[q].x1 && g.y0 >= G[q].y0 && g.y1 <= G[q].y1)) q++;

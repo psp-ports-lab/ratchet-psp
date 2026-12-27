@@ -60,7 +60,7 @@ static int responde(u32 a)
     case 0x1238b0: case 0x1239d8: case 0x123a10: case 0x123ac8: case 0x123c30: case 0x123d48: case 0x1241f0: case 0x124340: case 0x124410: case 0x124528: mc = 2; SG(2) = 0; return 1;
     case 0x123f30: if (!mc) { SG(2) = -1; return 1; } if (W(5)) E32(W(5) & 0x1ffffff) = mc; if (W(6)) E32(W(6) & 0x1ffffff) = -10; mc = 0; SG(2) = 1; return 1;
     case 0x209bb8: SG(2) = 0; return 1; case 0x23b670: SG(2) = 0; return 1; case 0x232920: return 1;      /* tarjeta y videos */
-    case 0x1ebb48: di("título"); if (nivel) for (int i = 0; i <= nivel; i++) ram[0x13de48 + i] = 1; E32(0x15ee84) = nivel; return 1;
+    case 0x1ebb48: di("título"); if (nivel) for (int i = 0; i <= nivel; i++) ram[0x13de48 + i] = 1; E32(0x15ee84) = nivel; ram[0x16044c] = ram[0x15ee80]; return 1;      /* el título deja elegido el modo de video que ya hay (PAL): sin esto el juego se pasa a 60 Hz */
     }
     return 0;
 }

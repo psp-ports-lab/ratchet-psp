@@ -187,6 +187,9 @@ def boot(b: Build, elf: bytes, iso):
     def one(n):
         b.run(f'start-up {n}', exe, iso, 'work/game.elf', n, f'work/n{n}', TOPE='9000')
         m = (w / f'n{n}.mem')
+        if m.exists():      # 0x15ee80: 50 Hz (PAL). At 60 Hz the screens are misplaced and the scenes of the other version are asked for
+            with open(m, 'rb') as f: f.seek(0x15ee80); pal = f.read(4)
+            if pal != b'\1\0\0\0': raise BuildError(f'The start-up of planet {n} did not end in the 50 Hz mode of the European disc.')
         if m.exists(): d = m.read_bytes(); (w / f'ram{n}.bin').write_bytes(d[:32 << 20]); m.replace(w / f'nivel{n}.mem'); (w / f'n{n}.vum').replace(w / f'vum{n}.bin')
     b.together(*[lambda n=n: one(n) for n in LEVELS])
 
