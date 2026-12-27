@@ -1,0 +1,32 @@
+name: Performance
+description: Tell us how fast it runs on your PSP. También en español.
+title: "[Performance] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Play for at least two minutes on each planet you want to measure and attach its `nivelN/junto.txt`. The speed is already in it.
+  - type: input
+    id: console
+    attributes:
+      label: PSP model and firmware
+      placeholder: "PSP-3000, 6.61 PRO"
+    validations: {required: true}
+  - type: input
+    id: planets
+    attributes:
+      label: Planets you played, and your settings in Options > PSP
+    validations: {required: true}
+  - type: textarea
+    id: log
+    attributes:
+      label: junto.txt
+      description: Drag the files here. If you noticed stutter somewhere, tell us where.
+    validations: {required: true}
+  - type: checkboxes
+    id: ok
+    attributes:
+      label: Before sending
+      options:
+        - label: I attached logs only, no game files.
+          required: true

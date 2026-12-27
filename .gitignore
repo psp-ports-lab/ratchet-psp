@@ -1,0 +1,10 @@
+decomp/
+ref/
+work/
+*.iso
+*.bin
+*.cue
+*.elf
+SC[EUP]S_*
+EBOOT.PBP
+config.toml

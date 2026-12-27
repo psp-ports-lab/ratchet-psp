@@ -1,0 +1,46 @@
+name: Bug
+description: The game crashes, freezes, looks or sounds wrong, or could not be built. También en español.
+title: "[Bug] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Attach logs only.** Do not upload `EBOOT.PBP`, the disc, your save or the `RATCHET` folder.
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: It is in `psp/VERSION`, in the code you built from.
+      placeholder: "0.1.0"
+    validations: {required: true}
+  - type: input
+    id: console
+    attributes:
+      label: PSP model and firmware
+      placeholder: "PSP-2000, 6.61 ARK"
+    validations: {required: true}
+  - type: input
+    id: planet
+    attributes:
+      label: Planet or screen
+      description: If the build failed, write the step where it stopped.
+    validations: {required: true}
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you were doing and whether it happens again.
+    validations: {required: true}
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: Drag `inicio.txt` and, from the folder of the planet (`nivelN`), `junto.txt` and `logica.txt`. Playing that planet again overwrites them. For build problems, attach `build_log.txt`.
+    validations: {required: true}
+  - type: checkboxes
+    id: ok
+    attributes:
+      label: Before sending
+      options:
+        - label: I attached logs only, no game files.
+          required: true

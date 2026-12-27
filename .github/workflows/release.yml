@@ -1,0 +1,21 @@
+name: Release
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python3 psp/tools/check_repo.py
+      # Source code only: GitHub adds the .zip and .tar.gz. No game files or ready-made builds are attached.
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          test "$TAG" = "v$(tr -d '[:space:]' < psp/VERSION)"
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --title "Ratchet & Clank for PSP ${TAG#v}" --notes-file "docs/releases/${TAG#v}.md"

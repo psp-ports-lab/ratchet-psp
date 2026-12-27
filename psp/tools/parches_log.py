@@ -1,0 +1,327 @@
+"""parches_log.py memoria.bin salida.s : más bucles de la lógica escritos a mano (mismo formato que parches.py).
+Cada tramo se busca por sus instrucciones; las direcciones que cambian de nivel a nivel se leen de ellas."""
+import os, struct, sys
+d = open(sys.argv[1], 'rb').read(); W = lambda a, n: struct.unpack_from('<%dI' % n, d, a); S = lambda r, k=0: '%d($28)' % (-0x3000 + 16 * r + k); out = []
+def busca(nombre, ws, uno=True):
+    """ws: palabras; None vale cualquiera y (x,) compara solo la mitad alta"""
+    global ULT; ULT = nombre[0]
+    f = next(i for i in range(len(ws) - 1) if isinstance(ws[i], int) and isinstance(ws[i + 1], int)); k = struct.pack('<2I', ws[f], ws[f + 1]); r = []; i = d.find(k, 0x1d0000)
+    while 0 <= i < 0x340000:
+        a = i - 4 * f
+        if i % 4 == 0 and all(w is None or (v == w if isinstance(w, int) else v >> 16 == w[0] >> 16) for w, v in zip(ws, W(a, len(ws)))): r.append(a)
+        i = d.find(k, i + 1)
+    if uno and len(r) != 1: print('OJO', nombre, len(r), 'copias'); return []
+    return r
+s16 = lambda w: (w & 0x7fff) - (w & 0x8000)
+def hilo(t):
+    if ULT in os.environ.get('SOLO', ULT): out.append(t)      # SOLO=ER: solo esos tramos, para medir
+# E (visit_camera_sphere_volumes): recorre 64 x 64 casillas de punteros, casi todas en cero. Las vacías se miran de a cuatro. Delante del original,
+# que atiende la primera ocupada. Entra con r2 = 64 * fila + r4. Pisa r1, r2, r3, r18 y r20: el original los vuelve a poner antes de leerlos.
+for a in busca('E', [None, None, 0x00021080, 0x00431021, 0x8c520000, None, 0x24940001, None, 0x8e420000]):
+    w = W(a, 45)
+    fila, fin = a + 0x84, a + 0x94
+    if W(fila, 4) != (0x0280202d, 0x28820040, 0x1440ffdc, 0x02c41021) or w[0] >> 16 != 0x3c03 or w[1] >> 16 != 0x8c63: sys.exit('E distinta %x' % a + ' %08x %08x %08x %08x' % W(fila, 4) + ' %08x' % w[6])
+    hilo(f'''#@ {a:x} {a:x}
+    lui $1, 0x{w[0] & 0xffff:x}
+    addu $1, $1, $28
+    lw $3, {s16(w[1])}($1)
+    sll $18, $2, 2
+    andi $1, $4, 3
+    addu $18, $18, $3
+    bne $1, $0, EU_{a:x}
+    addu $18, $18, $28
+EC_{a:x}:
+    lw $1, 0($18)
+    lw $2, 4($18)
+    lw $3, 8($18)
+    lw $20, 12($18)
+    or $1, $1, $2
+    or $3, $3, $20
+    or $1, $1, $3
+    bne $1, $0, EU_{a:x}
+    nop
+    addiu $4, $4, 4
+    slti $1, $4, 64
+    bne $1, $0, EC_{a:x}
+    addiu $18, $18, 16
+    j L_{fin:x}
+    addiu $20, $0, 64
+EU_{a:x}:
+    lw $1, 0($18)
+    bne $1, $0, EF_{a:x}
+    addiu $18, $18, 4
+    addiu $4, $4, 1
+    andi $1, $4, 3
+    bne $1, $0, EU_{a:x}
+    slti $1, $4, 64
+    bne $1, $0, EC_{a:x}
+    nop
+    j L_{fin:x}
+    addiu $20, $0, 64
+EF_{a:x}:
+    addu $2, $22, $4
+''')
+# R (build_resident_visibility_list): reparte los objetos visibles en listas por orden. Bucle entero. Entra con r1 (en memoria), r15, r24, r25, vf1, vf4 = 1.
+# Al salir valen r24 y las listas; r25, r1-r14, vf2, vf3 y ACC no los lee nadie (lo que sigue los vuelve a poner).
+RP = [0x80220120, 0x20210100, None, 0x23390001, 0x04410005, 0x2003ffff, 0x1443fff9, 0, None, 0, 0xd8220010, 0, 0x902c0030, 0, 0x942a0034, 0x4bc110ac, 0x48ac1800, 0x200300ff, 0x902b0031, 0x31420002, 0x1c40ffeb, 0x4b03193c, 0x1d60000d, 0x4bc210aa, 0x1183000b, 0, 0x4b031abe, 0, 0x4b0220fc, 0x4b0220fd, 0x4b02208e, 0x48221000, 0x0002103c, 0, 0x0440ffdd, 0,
+    0x802d0021, 0x31441000, 0x902e0022, 0x28840001, 0x01af1020, 0x20030001, 0x05a1ffd5, 0xa0430c80, 0x000e10c0, 0xa7190000, 0x004f1020, 0x28840001, 0x8c430004, 0x00042040, 0x0304c020, 0, 0x10600003, 0xac410004, None, 0xac610028, None, 0xac410000]
+for a in busca('R', RP):
+    fin = a + 0xe8
+    hilo(f'''#@ {a:x} {fin:x}
+    lw $6, {S(1)}
+    addu $7, $15, $28
+    addiu $8, $0, -1
+    addiu $9, $0, 255
+    addu $6, $6, $28
+RN_{a:x}:
+    lb $2, 288($6)
+    addiu $6, $6, 256
+    bltz $2, RM_{a:x}
+    addiu $25, $25, 1
+    lhu $10, 52($6)
+    lbu $11, 49($6)
+    andi $3, $10, 2
+    bne $3, $0, RN_{a:x}
+    lbu $12, 48($6)
+    bne $11, $0, RV_{a:x}
+    lb $13, 33($6)
+    beq $12, $9, RV_{a:x}
+    mtv $12, S030
+    lv.q C020, 16($6)
+    vi2f.s S030, S030, 0
+    vsub.t C020, C020, C010
+    vmul.s S720, S030, S030
+    vmul.t C020, C020, C020
+    vsub.s S720, S720, S020
+    vsub.s S720, S720, S021
+    vsub.s S020, S720, S022
+    mfv $2, S020
+    bltz $2, RN_{a:x}
+    nop
+RV_{a:x}:
+    addiu $3, $0, 1
+    addu $2, $13, $7
+    bgez $13, RN_{a:x}
+    sb $3, 3200($2)
+    lbu $14, 34($6)
+    addu $4, $24, $28
+    sh $25, 0($4)
+    sll $2, $14, 3
+    addu $2, $2, $7
+    ext $4, $10, 12, 1
+    lw $3, 4($2)
+    sll $4, $4, 1
+    addu $24, $24, $4
+    subu $5, $6, $28
+    beq $3, $0, RP_{a:x}
+    sw $5, 4($2)
+    addu $3, $3, $28
+    j RN_{a:x}
+    sw $5, 40($3)
+RP_{a:x}:
+    j RN_{a:x}
+    sw $5, 0($2)
+RM_{a:x}:
+    bne $2, $8, RN_{a:x}
+    nop
+    j L_{fin:x}
+    nop
+''')
+# M (reveal_map_around_position): casillas del mapa por descubrir. Salta de a un byte lo que no está pendiente y descarta aquí lo que cae fuera del
+# círculo; las que pasan las dos pruebas siguen en el original. Pisa r2, r3, r4, r18, r19 y el auxiliar, que el original escribe antes de leer.
+MP = [0x00b0182a, 0x8ee4000c, 0x26020007, 0x0203100b, 0x00872021, 0x000210c3, 0x00829021, 0x92430000, 0x10600036, 0x32030007, 0x92420000, 0x006b9804, 0x00531024, 0x10400031, 0x00b1102a, 0x0280182d, 0x0222180b, 0x000318c3, 0x00662021, 0x02e42021, 0x000318c0, 0x908201a4, 0x02231823, 0x00621007, 0x30420001, 0x54400026]
+for a in busca('M', MP):
+    fin = a + 0x110
+    if W(a - 0x18, 6) != (0x2405ffff, 0x8fa20068, 0x240b0001, 0x008aa021, 0x004a8821, 0) or W(a + 0xfc, 5) != (0x26100001, 0x26940001, 0x0216102a, 0x1440ffbd, 0x26310001): sys.exit('M distinta %x ' % a + ' '.join('%08x' % x for x in W(a - 0x18, 6) + W(a + 0xfc, 5)))
+    hilo(f'''#@ {a:x} {a:x}
+    addu $at, $23, $28
+    lw $4, 12($at)
+    addu $4, $4, $7
+    addu $4, $4, $28
+MB_{a:x}:
+    sra $2, $16, 3
+    addu $18, $2, $4
+    lbu $3, 0($18)
+    andi $2, $16, 7
+    srlv $3, $3, $2
+    beq $3, $0, MS_{a:x}
+    andi $19, $3, 1
+    bne $19, $0, MT_{a:x}
+    nop
+MA_{a:x}:
+    addiu $16, $16, 1
+    addiu $20, $20, 1
+    slt $2, $16, $22
+    bne $2, $0, MB_{a:x}
+    addiu $17, $17, 1
+    j L_{fin:x}
+    nop
+MS_{a:x}:
+    addiu $3, $0, 8
+    subu $3, $3, $2
+    addu $16, $16, $3
+    addu $20, $20, $3
+    slt $2, $16, $22
+    bne $2, $0, MB_{a:x}
+    addu $17, $17, $3
+    j L_{fin:x}
+    nop
+MT_{a:x}:
+    sra $2, $17, 31
+    andi $2, $2, 7
+    addu $2, $2, $17
+    sra $2, $2, 3
+    addu $18, $2, $6
+    addu $18, $18, $at
+    lbu $18, 420($18)
+    sll $2, $2, 3
+    subu $2, $17, $2
+    srav $18, $18, $2
+    andi $18, $18, 1
+    bne $18, $0, MA_{a:x}
+    nop
+''')
+# G, H, I y J (coll_line): preparación de la caja de cada celda, cortes de la línea con las celdas y dos bucles cortos. La función usa r1 de la PS2
+# (en memoria), así que el auxiliar es r1. Cada tramo repite las cuentas del original sin hacer las mitades altas que nadie lee.
+# G: salen r10, r11, r12 (dos palabras), r13, vf11, vf14, vf15 y vf16. r1-r9 y vf1, vf2 los vuelve a poner lo que sigue (tramo A).
+G = [0x00000000, 0x4bc0f2cb, 0x4bc1517c, 0x3c080001, 0x4bc2597c, 0x35080101, 0x70084688, 0x70084588, 0x70084afc, 0x700853fc, 0x48210800, 0x700c1e88, 0x48221000, 0x70031d88, 0x70031b3c, 0x70691808, 0x48a38000, 0x700a55c8, 0x70230848, 0x70431048, 0x4bd0813c, 0x220d1fe0, 0x702258e8, 0x702260c8, 0x71685848, 0x71886008, 0x4bd0f3ac, 0x4bd0fbec, 0x700b5dc8, 0x700c65c8, 0x8dc10000, 0x3c07000f, 0x8dc20004, 0x34e7fc00]
+for a in busca('G', G):
+    hilo(f'''#@ {a:x} {a + 0x88:x}
+    vscl.t C700, C620, S003
+    vadd.t C230, C720, C700
+    vf2iz.t C010, C220, 0
+    vf2iz.t C020, C230, 0
+    ext $2, $12, 0, 8
+    ext $3, $12, 8, 8
+    ext $4, $12, 16, 8
+    srl $5, $12, 24
+    sll $2, $2, 12
+    sll $3, $3, 12
+    sll $4, $4, 12
+    sll $5, $5, 12
+    addiu $2, $2, 0x800
+    addiu $3, $3, 0x800
+    addiu $4, $4, 0x800
+    mtv $2, S400
+    mtv $3, S401
+    mtv $4, S402
+    mtv $5, S403
+    mfv $1, S010
+    mfv $5, S020
+    subu $1, $1, $2
+    subu $5, $5, $2
+    min $11, $1, $5
+    max $12, $1, $5
+    mfv $1, S011
+    mfv $5, S021
+    subu $1, $1, $3
+    subu $5, $5, $3
+    min $6, $1, $5
+    max $7, $1, $5
+    vi2f.t C400, C400, 0
+    mfv $1, S012
+    mfv $5, S022
+    subu $1, $1, $4
+    subu $5, $5, $4
+    min $2, $1, $5
+    max $3, $1, $5
+    addiu $11, $11, -1
+    addiu $12, $12, 1
+    addiu $6, $6, -1
+    addiu $7, $7, 1
+    addiu $2, $2, -1
+    addiu $3, $3, 1
+    ins $11, $6, 16, 16
+    ins $12, $7, 16, 16
+    andi $2, $2, 0xffff
+    andi $3, $3, 0xffff
+    vsub.t C320, C620, C400
+    vsub.t C330, C630, C400
+    ori $5, $0, 0x8000
+    sll $10, $5, 16
+    or $10, $10, $5
+    addiu $13, $16, 8160
+    sw $5, {S(10, 4)}
+    sw $0, {S(10, 8)}
+    sw $0, {S(10, 12)}
+    sw $2, {S(11, 4)}
+    sw $0, {S(11, 8)}
+    sw $0, {S(11, 12)}
+    sw $3, {S(12, 4)}
+    sw $0, {S(12, 8)}
+    sw $0, {S(12, 12)}
+''')
+# H: cortes de la línea con los planos de la rejilla. Entran r1, r2, r3 = +-1, r4, r15, vf2x y Q; salen r4 y r15.
+for a in busca('H', [0x00012b00, 0x3c063f80, 0x48a51800, 0x00000000, 0x4b03193c, 0x4b0218ec, 0x4b0018dc, 0x21ef0001, 0x48251800, 0x70a628e8, 0x70a028c8, 0x48a00000, 0xac850000, 0x20840004, 0x1422fff1, 0x00230820]):
+    hilo(f'''#@ {a:x} {a + 0x40:x}
+    lw $1, {S(1)}
+    lui $6, 0x3f80
+    addu $4, $4, $28
+HH_{a:x}:
+    sll $5, $1, 12
+    mtv $5, S030
+    addiu $15, $15, 1
+    vi2f.s S030, S030, 0
+    vsub.s S030, S030, S020
+    vmul.s S030, S030, S730
+    mfv $5, S030
+    addiu $4, $4, 4
+    min $5, $5, $6
+    max $5, $5, $0
+    sw $5, -4($4)
+    bne $1, $2, HH_{a:x}
+    addu $1, $1, $3
+    subu $4, $4, $28
+''')
+# I: quita celdas seguidas repetidas. Entran r1, r2, r3 y r5; salen r1, r2, r3, r4, r5 y r6.
+for a in busca('I', [0x94240004, 0x3c063f80, 0x10a60009, 0x20210008, 0x70042688, 0x700420b7, 0x1064fff9, 0x8c250000, 0xac440000, 0x00801825, None, 0x20420004]):
+    hilo(f'''#@ {a:x} {a + 0x30:x}
+    lw $1, {S(1)}
+    lui $6, 0x3f80
+    addu $2, $2, $28
+    addu $1, $1, $28
+IT_{a:x}:
+    lhu $4, 4($1)
+    beq $5, $6, IF_{a:x}
+    addiu $1, $1, 8
+    ext $5, $4, 10, 6
+    ext $4, $4, 2, 6
+    ins $4, $5, 16, 6
+    lw $5, 0($1)
+    beq $3, $4, IT_{a:x}
+    nop
+    sw $4, 0($2)
+    move $3, $4
+    j IT_{a:x}
+    addiu $2, $2, 4
+IF_{a:x}:
+    subu $1, $1, $28
+    sw $1, {S(1)}
+    subu $2, $2, $28
+    sw $0, {S(4, 4)}
+    sw $0, {S(4, 8)}
+    sw $0, {S(4, 12)}
+''')
+# J: reparte los índices de una cara de cuatro lados. Entran r1, r2 y r3; salen r1, r2, r3 = 0, r4 y r5.
+g = busca('G2', G)
+for a in (x for x in busca('J', [0x90240002, 0x2063ffff, 0x90450000, 0x20420001, 0xa0240001, 0xa0250002, 0x1460fff9, 0x20210004], False) if g and 0 < x - g[0] < 0x400):      # hay dos copias más en otras funciones
+    hilo(f'''#@ {a:x} {a + 0x20:x}
+    lw $1, {S(1)}
+    addu $2, $2, $28
+    addu $1, $1, $28
+JB_{a:x}:
+    lbu $4, 2($1)
+    lbu $5, 0($2)
+    addiu $3, $3, -1
+    addiu $2, $2, 1
+    sb $4, 1($1)
+    sb $5, 2($1)
+    bne $3, $0, JB_{a:x}
+    addiu $1, $1, 4
+    subu $2, $2, $28
+    subu $1, $1, $28
+    sw $1, {S(1)}
+    sw $0, {S(4, 4)}
+    sw $0, {S(5, 4)}
+''')
+open(sys.argv[2], 'w', newline='\n').write(''.join(out)); print('tramos', len(out))
