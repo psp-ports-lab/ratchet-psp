@@ -35,7 +35,12 @@ static int lee_punto(void)
 static int entra(const char *inicio, int punto)
 {
     gu_espera(); if (!log_carga(inicio)) return 0; if (!integrado || en_titulo) { log_punto_control(1); return 1; }
-    int hay = lee_partida(ord.ranura, &par); if (hay) seg0 = par.segundos, dib_m.muertes = par.muertes;
+#ifdef RECORRE
+    int hay = 0;
+#else
+    int hay = lee_partida(ord.ranura, &par);
+#endif
+    if (hay) seg0 = par.segundos, dib_m.muertes = par.muertes;
     if (hay && punto && par.nivel == NIVEL && lee_punto()) { log_vuelve(); if (PC_(par)[0] == 0x3143434d) log_tarjeta_pon(PC_(par) + 1); apunta("sigue la partida %d", ord.ranura); return 1; }
     if (hay && par.nivel >= 0 && !(NIVEL == 0 && !par.visto[0] && !*(int *)(par.datos + 4))) { tabla(0); if (ord.de != NIVEL) log_ram[0x13de60 + ord.de] = 2; E_(0x13f450 + 0x22a8) = E_(0x15eea0); }
     if (hay && PC_(par)[0] == 0x3143434d) log_tarjeta_pon(PC_(par) + 1);
@@ -87,7 +92,12 @@ static void pinta_carga(u8 *v)
 static void prepara_integrado(void)
 {
     char d[200]; strcpy(d, dir); int l = strlen(d); if (l) d[l - 1] = 0; char *b = strrchr(d, '/'); if (!b) return; b[1] = 0; strcpy(base, d);
-    if (!lee_orden(&ord) || (ord.accion != ORD_NIVEL && ord.accion != ORD_TITULO) || ord.ranura < 0 || ord.ranura > 2 || ord.de < 0 || ord.de >= NNIV) return; integrado = 1; en_titulo = ord.accion == ORD_TITULO; apunta("orden leida: nivel %d desde %d", ord.nivel, ord.de);
+#ifdef RECORRE
+    ord = (Orden){ { 0 }, ORD_NIVEL, NIVEL, NIVEL ? NIVEL - 1 : 0, 0, 0 };
+#else
+    if (!lee_orden(&ord) || (ord.accion != ORD_NIVEL && ord.accion != ORD_TITULO) || ord.ranura < 0 || ord.ranura > 2 || ord.de < 0 || ord.de >= NNIV) return;
+#endif
+    integrado = 1; en_titulo = ord.accion == ORD_TITULO; apunta("orden leida: nivel %d desde %d", ord.nivel, ord.de);
     pinta_carga((u8 *)0x44000000); apunta("imagen de carga puesta");
     gu_sema = sceKernelCreateSema("guarda", 0, 0, 1, 0); SceUID h = sceKernelCreateThread("guarda", gu_hilo, 0x1f, 0x2000, PSP_THREAD_ATTR_USER, 0); if (gu_sema < 0 || h < 0 || sceKernelStartThread(h, 0, 0) < 0) gu_sema = -1;
 }

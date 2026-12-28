@@ -30,7 +30,11 @@ static void anota(const char *fmt, ...) { char p[256], t[300]; va_list a; va_sta
 #else
     snprintf(p, sizeof p, "%slogica.txt", dir); SceUID f = sceIoOpen(p, PSP_O_WRONLY | PSP_O_CREAT | PSP_O_APPEND, 0777); if (f >= 0) { sceIoWrite(f, t, n); sceIoClose(f); } }
 #endif
-void alto(const char *m, u32 x) { anota("ALTO %s %08x", m, x); reg_vacia(); if (!PANTALLA) { pspDebugScreenInit(); pspDebugScreenPrintf("ALTO %s %08x\nQuedo en logica.txt", m, x); } for (;;) sceKernelDelayThread(100000); }
+void alto(const char *m, u32 x) { anota("ALTO %s %08x", m, x); reg_vacia();
+#ifdef RECORRE
+    { void rec_sale(const char *); char t[80]; snprintf(t, sizeof t, "FALLO %s %08x", m, x); rec_sale(t); }
+#endif
+    if (!PANTALLA) { pspDebugScreenInit(); pspDebugScreenPrintf("ALTO %s %08x\nQuedo en logica.txt", m, x); } for (;;) sceKernelDelayThread(100000); }
 #ifndef JUNTO
 void no_traducida_c(u32 ra, u32 f) { anota("sin traducir %08x", f); alto("funcion sin traducir, se llamo desde (PSP)", ra); }
 #else
@@ -87,7 +91,15 @@ void fallo_c(void) {
 static volatile u32 perfil[3 + NPERF];
 /* arranca el muestreo; cuando se llena, lo escribe en perfil.bin */
 void log_perfil(void) { if (!PERFIL || perfil[0] == 2) return; perfil[2] = NPERF; if (!perfil[0]) { perfil[0] = 1; return; } if (perfil[1] < NPERF) return; perfil[0] = 2; char p[256]; snprintf(p, sizeof p, "%sperfil.bin", dir); SceUID f = sceIoOpen(p, PSP_O_WRONLY | PSP_O_CREAT | PSP_O_TRUNC, 0777); if (f >= 0) { u32 b = (u32)&log_perfil; sceIoWrite(f, &b, 4); sceIoWrite(f, (void *)(perfil + 3), NPERF * 4); sceIoClose(f); } }
-static void carga_caja(void) { char p[256]; static u32 a[4]; a[0] = (u32)caja; a[1] = (u32)fallo; a[2] = sceIoDevctl("kemulator:", 3, 0, 0, 0, 0) == 0 ? 0 : (u32)contadores; a[3] = a[2] && PERFIL ? (u32)perfil : 0; snprintf(p, sizeof p, "%sratchet_caja.prx", dir); SceUID m = kuKernelLoadModule(p, 0, 0); int st = 0, x = m >= 0 ? sceKernelStartModule(m, sizeof a, a, &st, 0) : m; anota("caja negra %08x %d", x, st); }
+u32 log_redondeos(u32 *donde) { for (int i = 0; i < 8; i++) donde[i] = caja[41 + i]; return caja[40]; }      /* accesos de 128 bits mal alineados que arregló psp/caja, y dónde fueron los últimos */
+#ifdef RECORRE
+volatile u32 log_atasco[3 + 2500];      /* muestreo para saber dónde se quedó */
+#endif
+static void carga_caja(void) { char p[256]; static u32 a[4]; a[0] = (u32)caja; a[1] = (u32)fallo; a[2] = sceIoDevctl("kemulator:", 3, 0, 0, 0, 0) == 0 ? 0 : (u32)contadores; a[3] = a[2] && PERFIL ? (u32)perfil : 0; snprintf(p, sizeof p, "%sratchet_caja.prx", dir);
+#ifdef RECORRE
+    extern char reg_dir[]; snprintf(p, sizeof p, "%s../ratchet_caja.prx", reg_dir); if (a[2]) a[3] = (u32)log_atasco;
+#endif
+    SceUID m = kuKernelLoadModule(p, 0, 0); int st = 0, x = m >= 0 ? sceKernelStartModule(m, sizeof a, a, &st, 0) : m; anota("caja negra %08x %d", x, st); }
 #ifdef VIGIA
 void prueba_pila(void) { for (volatile int i = 0; i < 4000000; i++); }   /* unos 100 ms en la pila de la PS2, con cambios de hilo de por medio */
 static int vigia(SceSize n, void *p) { __asm__ volatile("ctc1 $0, $31"); for (;;) { sceKernelDelayThread(1300000); anota("vigia: v0 %08x", (unsigned)*(u32 *)(BASE - 12256)); anota("vigia: op %x bloque %x lentas %u", *(u32*)(BASE - 0x2C00 + 12), *(u32*)(BASE - 0x28DC), lentas); { static int ya; if (!ya++) for (u32 m = E32(0x160098); m < E32(0x1600a0) && ram[m + 0x20] != 255; m += 0x100) { u32 q = E32(m + 0x54); if (ram[m + 0x20] < 253 && (q >= 0x3f800000 || *(short *)(ram + m + 0xa6) == 71)) { u32 k = E32(m + 0x24); int sq = ram[m + 0x53]; u32 a = k ? E32(k + 0x48 + 4 * sq) : 0;

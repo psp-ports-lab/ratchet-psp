@@ -324,4 +324,80 @@ JB_{a:x}:
     sw $0, {S(4, 4)}
     sw $0, {S(5, 4)}
 ''')
+# K (FastTweenColor): mezcla dos colores de 4 bytes, a * (1 - t) + b * t, y corta los decimales. Con t entre 0 y 1 el empaque lo hace la VFPU; si no, byte a byte, como el original
+for a in busca('K', [0x70042688, 0x44016000, 0x70042588, 0x70052e88, 0x70052d88]):
+    hilo(f'''#@ {a:x} {a + 0x48:x}
+    lui $1, 0xff
+    ori $1, $1, 0xff
+    and $2, $4, $1
+    srl $4, $4, 8
+    mtv $2, S700
+    and $4, $4, $1
+    and $2, $5, $1
+    srl $5, $5, 8
+    mtv $4, S701
+    and $5, $5, $1
+    mtv $2, S702
+    mfc1 $1, $f12
+    mtv $5, S703
+    lui $2, 0x3f80
+    mtv $1, S010
+    sltu $1, $2, $1
+    vs2i.p C020, C700
+    vs2i.p C030, C702
+    vsub.s S013, S003, S010
+    vi2f.q C020, C020, 16
+    vi2f.q C030, C030, 16
+    vscl.q C720, C020, S013
+    vscl.q C700, C030, S010
+    vadd.q C010, C720, C700
+    bne $1, $0, KF_{a:x}
+    sw $0, {S(2, 4)}
+    vf2iz.q C010, C010, 23
+    vi2uc.q S700, C010[x,z,y,w]
+    mfv $2, S700
+    jr $31
+    nop
+KF_{a:x}:
+    vf2iz.q C010, C010, 0
+    mfv $2, S010
+    mfv $1, S012
+    andi $2, $2, 0xff
+    ins $2, $1, 8, 8
+    mfv $1, S011
+    ins $2, $1, 16, 8
+    mfv $1, S013
+    ins $2, $1, 24, 8
+    jr $31
+    nop
+''')
+# L, M y N (eval_marked_moby_joints y su gemela): los giros de cada hueso vienen en 16 bits. El original los abre a 32 y los pasa a decimales con ocho registros de
+# 128 bits, que aquí salían a más de cien instrucciones; la VFPU lo hace de a cuatro. L además normaliza lo mezclado, M solo mezcla y N copia. r5 a r8 no se leen después
+def abre(*r): return ''.join('    vs2i.p C%s, C%s\n' % x for x in r) + ''.join('    vi2f.q C%s, C%s, 31\n' % (x[0], x[0]) for x in r)
+DOS = abre(('200', '700'), ('220', '702'), ('210', '710'), ('230', '712'))
+for a in busca('L', [0x2042fffe, 0x78880000, 0x70e02d88, 0x48a00000, 0x70052c3f, 0x48a00000, 0x71003588, 0x48a54000, 0x7006343f, 0x48a00000, 0x70e03da8, 0x48a64800, 0x70073c3f, 0x710045a8, 0x7008443f, 0x48a75000, 0x48a85800, 0x00000000, 0x4be8413f, 0x4be9493f, 0x4bea513f, 0x4beb593f], False):
+    hilo(f'''#@ {a + 4:x} {a + 0x58:x}
+    lw $1, {S(1)}
+    addu $7, $28, $4
+    addu $1, $1, $28
+    lv.q C700, 0($1)
+    lv.q C710, 0($7)
+{DOS}''')
+for a in busca('M', [0x2042fffe, 0x78880000, 0x70e02d88, 0x48a00000, 0x70052c3f, 0x48a00000, 0x71003588, 0x48a54000, 0x7006343f, 0x48a00000, 0x70e03da8, 0x48a64800, 0x70073c3f, 0x710045a8, 0x7008443f, 0x48a75000, 0x48a85800, 0x00000000, 0x4be8413f, 0x218c0080, 0x4be9493f, 0x20210010, 0x4bea513f, 0x4beb593f], False):
+    hilo(f'''#@ {a + 4:x} {a + 0x60:x}
+    lw $5, {S(1)}
+    addu $7, $28, $4
+    addu $1, $5, $28
+    lv.q C700, 0($1)
+    lv.q C710, 0($7)
+    addiu $5, $5, 16
+    addiu $12, $12, 128
+    sw $5, {S(1)}
+{DOS}''')
+for a in busca('N', [0x2042fffe, 0x218c0080, 0x70e02d88, 0x48a00000, 0x70052c3f, 0x48a00000, 0x70e03da8, 0x48a54000, 0x70073c3f, 0x48a75000, 0x4be8413f, 0x4bea513f], False):
+    hilo(f'''#@ {a + 8:x} {a + 0x30:x}
+    lw $1, {S(1)}
+    addu $1, $1, $28
+    lv.q C700, 0($1)
+{abre(('200', '700'), ('220', '702'))}''')
 open(sys.argv[2], 'w', newline='\n').write(''.join(out)); print('tramos', len(out))

@@ -6,7 +6,7 @@ static struct { const char *nombre; char b[REG_TAM]; volatile int n; } reg[2] = 
 static SceUID reg_sema = -1; static volatile int reg_fondo;
 static void reg_directo(int q, const char *t, int n)
 {
-    char p[256]; snprintf(p, sizeof p, "%s%s", dir, reg[q].nombre); SceUID f = sceIoOpen(p, PSP_O_WRONLY | PSP_O_CREAT | PSP_O_APPEND, 0777); if (f >= 0) { sceIoWrite(f, t, n); sceIoClose(f); }
+    char p[256]; snprintf(p, sizeof p, "%s%s", reg_dir, reg[q].nombre); SceUID f = sceIoOpen(p, PSP_O_WRONLY | PSP_O_CREAT | PSP_O_APPEND, 0777); if (f >= 0) { sceIoWrite(f, t, n); sceIoClose(f); }
 }
 void reg_vacia(void)      /* escribe todo lo pendiente antes de volver */
 {

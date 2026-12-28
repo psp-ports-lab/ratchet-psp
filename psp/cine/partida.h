@@ -24,6 +24,9 @@ static int lee_todo(const char *r, void *d, int n) { SceUID f = sceIoOpen(r, PSP
 /* Escribe en un archivo aparte y recién al final reemplaza al anterior: si se apaga a la mitad, queda el viejo. */
 static int escribe_todo(const char *r, const void *c, int nc, const void *d, int n)
 {
+#ifdef RECORRE
+    return 1;      /* el recorrido de prueba no guarda nada */
+#endif
     char t[260]; snprintf(t, sizeof t, "%s.tmp", r); SceUID f = sceIoOpen(t, PSP_O_WRONLY | PSP_O_CREAT | PSP_O_TRUNC, 0777); if (f < 0) return 0; int ok = sceIoWrite(f, c, nc) == nc;
     for (int i = 0; ok && i < n; i += 65536) { int l = n - i < 65536 ? n - i : 65536; ok = sceIoWrite(f, (const u8 *)d + i, l) == l; } sceIoClose(f); if (!ok) { sceIoRemove(t); return 0; }
     sceIoRemove(r); return sceIoRename(t, r) >= 0;
@@ -57,8 +60,12 @@ int sctrlKernelLoadExecVSHWithApitype(int tipo, const char *ruta, void *par);
 /* Lanza otro programa del juego. Solo vuelve si no se pudo. */
 static int lanza(int accion, int nivel, int de, int ranura, int punto)
 {
+#ifdef RECORRE
+    static char r[256]; strcpy(r, reg_dir); { int l = strlen(r); if (l) r[l - 1] = 0; char *z = strrchr(r, '/'); if (z) strcpy(z + 1, "EBOOT.PBP"); } int x = -1;
+#else
     Orden o = { { 'O', 'R', 'D', '1' }, accion, nivel, de, ranura, punto }; if (!escribe_todo(ruta_de("orden.bin", 0), &o, sizeof o, 0, 0)) return -1;
     static char r[256]; strcpy(r, accion >= ORD_NIVEL ? ruta_de("nivel%d/EBOOT.PBP", nivel) : ruta_de("EBOOT.PBP", 0)); int x = -1;
+#endif
     if (sceIoDevctl("kemulator:", 3, 0, 0, 0, 0) != 0) { static ParVsh v; memset(&v, 0, sizeof v); v.size = sizeof v; v.args = strlen(r) + 1; v.argp = r; v.key = "game"; x = sctrlKernelLoadExecVSHWithApitype(0x141, r, &v); }
     struct SceKernelLoadExecParam q = { sizeof q, strlen(r) + 1, r, 0 }; int y = sceKernelLoadExec(r, &q); sceIoRemove(ruta_de("orden.bin", 0)); return y ? y : x;
 }

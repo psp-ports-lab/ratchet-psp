@@ -315,7 +315,7 @@ int dib_nivel(const char *nombre)
 }
 void dib_inicia(const char *d)
 {
-    char p[256]; strncpy(dir, d, sizeof dir - 1); snprintf(p, sizeof p, "%spasos.txt", dir); sceIoRemove(p);
+    char p[256]; strncpy(dir, d, sizeof dir - 1); snprintf(p, sizeof p, "%spasos.txt", reg_dir); sceIoRemove(p);
     u32 libre = sceKernelMaxFreeMemSize() - 128 * 1024, emu = 0; sceIoDevctl("kemulator:", 3, 0, 0, &emu, 4); if (emu) libre -= 5 << 20;      /* el emulador tiene 5 MB más libres que la PSP-2000: que falte igual */
     SceUID b = sceKernelAllocPartitionMemory(2, "dibujo", PSP_SMEM_High, libre, 0);
     if (b < 0) { anota("sin memoria para el dibujo %08x", b); sceKernelSleepThread(); } arena0 = arena = sceKernelGetBlockHeadAddr(b); arena_fin = arena + libre;

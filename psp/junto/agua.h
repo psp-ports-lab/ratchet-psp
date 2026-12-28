@@ -14,6 +14,12 @@ static void agua(void) {}
 typedef struct { u32 g; float esc; } Mar;
 #ifdef AGUA_LOGICA
 Mar ag_mar[10]; int ag_nmar;
+#ifdef AG_PARCHES
+int ag_npar; u32 ag_par; u32 SUSTC(AG_PARCHES)(u32 g_, u32 l_, u32 n_) { if (l_ - 0x100000 < 0x1f00000 && n_ <= 64) { ag_par = l_; ag_npar = n_; } return 0; }
+#endif
+#ifdef AG_TIRAS
+int ag_ntir; u32 ag_tir; u32 SUSTC(AG_TIRAS)(u32 l_, u32 n_) { if (l_ - 0x100000 < 0x1f00000 && n_ <= 200) { ag_tir = l_; ag_ntir = n_; } return 0; }
+#endif
 u32 SUSTC(AG_MAR)(u32 g_) { if (ag_nmar < 10 && g_ - 0x100000 < 0x1f00000) { ag_mar[ag_nmar].g = g_; ag_mar[ag_nmar++].esc = EF(AG_MAR_UV + 16) * (-1 / 3.f); } return 0; }
 #else
 extern Mar ag_mar[]; extern int ag_nmar;
@@ -37,18 +43,22 @@ static int mar_arma(u32 g)
     sceKernelDcacheWritebackRange(mar_v, sizeof mar_v); sceKernelDcacheWritebackRange(mar_i, sizeof mar_i); return mar_ng++;
 }
 /* mezcla dos cuadros de la animación en una textura de 16 bits, que entra entera en la caché de la gráfica */
-static int mar_textura(u32 g)
+static int mezcla_cuadros(u16 *mar_t, int p, int n, float f)
 {
-    static u32 antes, gx; u32 t = sceKernelGetSystemTimeLow(); if (gx == g && t - antes < 60000) return 1;
-    int n = R8(g + 0x3e), tk = R8(g + 0x33), p = *(u16 *)&R8(g + 0x3c); if (!n || !tk) return 0; float f = t * (60 / 1e6f) / tk; int e = f, m = (f - e) * 32; int A = nep + p + e % n, B = nep + p + (e + 1) % n;
+    int e = f, m = (f - e) * 32; int A = nep + p + e % n, B = nep + p + (e + 1) % n;
     if (A >= nep + nee || B >= nep + nee || te[A].w != 64 || te[A].h != 64 || te[B].w != 64 || te[B].h != 64) { static int av; if (!av++) anota("mar: falta la textura %d (%d de %d)", p, A, nep + nee); return 0; }
-    static u16 pa[256], pb[256]; const u32 *qa = (u32 *)(ef + te[A].pal), *qb = (u32 *)(ef + te[B].pal); const u8 *a = ef + te[A].img, *b = ef + te[B].img; antes = t; gx = g;
+    static u16 pa[256], pb[256]; const u32 *qa = (u32 *)(ef + te[A].pal), *qb = (u32 *)(ef + te[B].pal); const u8 *a = ef + te[A].img, *b = ef + te[B].img;
     for (int i = 0; i < 256; i++) { u32 c = qa[i], d = qb[i]; pa[i] = (c >> 3 & 31) | (c >> 10 & 63) << 5 | (c >> 19 & 31) << 11; pb[i] = (d >> 3 & 31) | (d >> 10 & 63) << 5 | (d >> 19 & 31) << 11; }
     for (int s = 0; s < 4096; s++) {      /* las de 8 bits van en bloques de 16 x 8 y las de 16 bits en bloques de 8 x 8 */
         u32 x = pa[a[s]], y = pb[b[s]]; x = (x | x << 16) & 0x07E0F81F; y = (y | y << 16) & 0x07E0F81F; x = ((x * (32 - m) + y * m) >> 5) & 0x07E0F81F;
         mar_t[(s & ~127) + ((s & 8) << 3) + ((s & 0x70) >> 1) + (s & 7)] = x | x >> 16;
     }
-    sceKernelDcacheWritebackRange(mar_t, sizeof mar_t); return 1;
+    sceKernelDcacheWritebackRange(mar_t, 8192); return 1;
+}
+static int mar_textura(u32 g)
+{
+    static u32 antes, gx; u32 t = sceKernelGetSystemTimeLow(); if (gx == g && t - antes < 60000) return 1;
+    int n = R8(g + 0x3e), tk = R8(g + 0x33); if (!n || !tk || !mezcla_cuadros(mar_t, *(u16 *)&R8(g + 0x3c), n, t * (60 / 1e6f) / tk)) return 0; antes = t; gx = g; return 1;
 }
 /* Recorte del mar. Cinco planos: por delante de la cámara y a menos de 4 veces la profundidad hacia cada lado (lo visible llega a menos de 1). */
 static float mar_p[12][5];
@@ -87,8 +97,44 @@ static void mar(void)
                 sceGuDrawArray(GU_TRIANGLE_FAN, GU_TEXTURE_16BIT | GU_COLOR_8888 | GU_VERTEX_16BIT | GU_TRANSFORM_3D, n, 0, w); }
             if (x > ix) sceGuDrawArray(GU_TRIANGLES, F, x - ix, ix, es);
         }
+#ifdef AG_PARCHES
+        /* tapan los huecos de la cuadrícula (build_packet_and_draw_scaled_entries): fichas de 32 bytes con esfera, vértices, uv y cuántos son, de un solo color */
+        extern int ag_npar; extern u32 ag_par; static VTira pv[256]; static const float ID[12] = { 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0 }; modelo(ID); sceGuTexScale(1, 1); sceGuDisable(GU_CULL_FACE);
+        for (int i = 0; i < ag_npar; i++) {
+            u32 a = ag_par + i * 32; const float *q = RF(a), *V = RF(R32(a + 16)), *U = RF(R32(a + 20)); int m = R32(a + 28); if (m < 3 || m > 256) continue; float x = q[0] - oj[0], y = q[1] - oj[1], z = q[2] - oj[2]; if (x * fr[0] + y * fr[1] + z * fr[2] < -q[3] || x * x + y * y + z * z > (256 + q[3]) * (256 + q[3])) continue;
+            for (int j = 0; j < m; j++) pv[j] = (VTira){ .u = U[j * 2] * .5f, .v = U[j * 2 + 1] * .5f, .c = 0xFFEAF8FF, .x = V[j * 3], .y = V[j * 3 + 1], .z = V[j * 3 + 2] };
+            if (!re_tira(pv, m, 0, m, 0)) { VTira *w = sceGuGetMemory(m * sizeof *w); memcpy(w, pv, m * sizeof *w); sceGuDrawArray(GU_TRIANGLE_STRIP, GU_TEXTURE_32BITF | GU_COLOR_8888 | GU_VERTEX_32BITF | GU_TRANSFORM_3D, m, 0, w); }
+        }
+#endif
     }
     if (puesto) { sceGuTexScale(1, 1); sceGuDisable(GU_FOG); sceGuEnable(GU_BLEND); sceGuBlendFunc(GU_ADD, GU_SRC_ALPHA, GU_ONE_MINUS_SRC_ALPHA, 0, 0); sceGuTexFunc(GU_TFX_MODULATE, GU_TCC_RGBA); sceGuDepthMask(0); dib_pon_niebla(); }
 }
+#ifdef AG_TIRAS
+/* Coladas de lava de Gaspar (draw_level09_scrolling_textured_strips): tiras fijas de 64 bytes con esfera, vértices, uv y dónde empieza cada tira. Dos pasadas de la misma
+ * textura animada, la segunda al 75 % y deslizándose al doble. Usa los cuadros del mar, a otro ritmo. */
+extern int ag_ntir; extern u32 ag_tir; int dib_coladas;
+static void coladas(void)
+{
+    static u16 tx[4096] __attribute__((aligned(16))); static VTira v[128]; static u32 antes; dib_coladas = 0; if (!ag_ntir) return; u32 r = R32(AG_RELOJ), t = sceKernelGetSystemTimeLow(); const float *oj = RF(AG_OJO), *fr = RF(AG_FRENTE); int puesto = 0;
+    float d = 1 - (r & 0x7ff) / 2048.f;
+    for (int i = 0; i < ag_ntir; i++) {
+        u32 a = ag_tir + i * 64; const float *q = RF(a); float x = q[0] - oj[0], y = q[1] - oj[1], z = q[2] - oj[2], h = x * fr[0] + y * fr[1] + z * fr[2]; if (h < -q[3] || x * x + y * y + z * z > (256 + q[3]) * (256 + q[3])) continue;
+        u32 pv = R32(a + 16), pu = R32(a + 20); int n = R32(a + 28); const s16 *ix = (s16 *)&R8(a + 32); if (n < 1 || n > 15) continue; const float *V = RF(pv), *U = RF(pu);
+        for (int k = 0; k < n; k++) {
+            int m = ix[k + 1] - ix[k]; if (m < 3 || m > 128) continue; for (int j = 0; j < m; j++) { const float *p = V + (ix[k] + j) * 3, *w = U + (ix[k] + j) * 2; v[j] = (VTira){ .u = w[0], .v = w[1] + d, .c = 0xFF787070 + (j * 137 & 15) * 0x20200, .x = p[0], .y = p[1], .z = p[2] }; }
+            int ca = re_caja(v, m); if (ca == 2) continue;
+            if (!puesto) { if (!antes || t - antes > 60000) { if (!mezcla_cuadros(tx, 44, 16, r / 20.f)) return; antes = t; } puesto = 1; static const float ID[12] = { 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0 }; modelo(ID);
+                dib_pon_niebla(); sceGuEnable(GU_FOG); sceGuDisable(GU_ALPHA_TEST); sceGuDisable(GU_CULL_FACE); sceGuEnable(GU_TEXTURE_2D); sceGuDepthMask(0); sceGuEnable(GU_FRAGMENT_2X); sceGuTexFunc(GU_TFX_MODULATE, GU_TCC_RGB);
+                sceGuTexMode(GU_PSM_5650, 0, 0, 1); sceGuTexImage(0, 64, 64, 64, tx); sceGuTexFilter(GU_LINEAR, GU_LINEAR); sceGuTexWrap(GU_REPEAT, GU_REPEAT); sceGuTexScale(1, 1); }
+            VTira *g = ca ? 0 : sceGuGetMemory(m * sizeof *g); if (g) memcpy(g, v, m * sizeof *g); dib_coladas++;
+            for (int s = 0; s < 2; s++) {
+                if (s) { sceGuEnable(GU_BLEND); sceGuBlendFunc(GU_ADD, GU_FIX, GU_FIX, 0xBFBFBF, 0x404040); } else sceGuDisable(GU_BLEND); sceGuTexOffset(0, s ? d + .5f : 0);
+                if (g || !re_tira(v, 0, 0, m, 0)) { if (!g) { g = sceGuGetMemory(m * sizeof *g); memcpy(g, v, m * sizeof *g); } sceGuDrawArray(GU_TRIANGLE_STRIP, GU_TEXTURE_32BITF | GU_COLOR_8888 | GU_VERTEX_32BITF | GU_TRANSFORM_3D, m, 0, g); }
+            }
+        }
+    }
+    if (puesto) { sceGuTexOffset(0, 0); sceGuDisable(GU_FRAGMENT_2X); sceGuEnable(GU_BLEND); sceGuBlendFunc(GU_ADD, GU_SRC_ALPHA, GU_ONE_MINUS_SRC_ALPHA, 0, 0); sceGuTexFunc(GU_TFX_MODULATE, GU_TCC_RGBA); }
+}
+#endif
 #endif
 #endif

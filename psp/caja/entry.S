@@ -9,6 +9,75 @@
 crash_entry:
     nop                     /* el firmware usa estas dos palabras */
     nop
+    /* La PS2 redondea a 16 la dirección de sus accesos de 128 bits (lq, sq, lqc2, sqc2) y el juego lo aprovecha; aquí
+     * lv.q y sv.q se caen. Se repite el acceso con la dirección redondeada y se sigue en la instrucción siguiente. */
+    la      $v0, guarda
+    sw      $4, 0($v0)
+    sw      $5, 4($v0)
+    sw      $6, 8($v0)
+    mfc0    $v1, $13
+    bltz    $v1, 9f         /* en el hueco de un salto: pospase.py ya redondeó esas */
+    andi    $v1, $v1, 0x7C
+    li      $4, 16          /* 4 = lectura mal alineada, 5 = escritura */
+    beq     $v1, $4, 1f
+    li      $4, 20
+    bne     $v1, $4, 9f
+    nop
+1:  mfc0    $6, $8          /* solo dentro de la memoria del juego */
+    lui     $4, 0x0880
+    sltu    $4, $6, $4
+    bnez    $4, 9f
+    lui     $4, 0x0C00
+    sltu    $4, $6, $4
+    beqz    $4, 9f
+    mfc0    $4, $14
+    lw      $5, 0($4)
+    srl     $v1, $5, 26
+    li      $4, 0x36        /* lv.q */
+    beq     $v1, $4, 2f
+    li      $4, 0
+    li      $4, 0x3E        /* sv.q */
+    bne     $v1, $4, 9f
+    li      $4, 64
+2:  srl     $v1, $5, 15     /* registro: bits 16-20 y bit 0 */
+    andi    $v1, $v1, 0x3E
+    andi    $5, $5, 1
+    or      $v1, $v1, $5
+    addu    $v1, $v1, $4
+    sll     $v1, $v1, 3
+    la      $4, accesos
+    addu    $4, $4, $v1
+    srl     $6, $6, 4
+    sll     $6, $6, 4
+    la      $v1, 3f
+    jr      $4
+    nop
+3:  la      $v0, crash_args /* palabra 40: cuántas; 41 a 48: dónde fueron las últimas */
+    lw      $v0, 0($v0)
+    lw      $5, 160($v0)
+    addiu   $4, $5, 1
+    sw      $4, 160($v0)
+    andi    $5, $5, 7
+    sll     $5, $5, 2
+    addu    $5, $5, $v0
+    mfc0    $4, $14
+    sw      $4, 164($5)
+    addiu   $4, $4, 4
+    mtc0    $4, $14
+    la      $v0, guarda
+    lw      $4, 0($v0)
+    lw      $5, 4($v0)
+    lw      $6, 8($v0)
+    cfc0    $v1, $5
+    cfc0    $v0, $4
+    nop
+    sync
+    eret
+    nop
+9:  la      $v0, guarda
+    lw      $4, 0($v0)
+    lw      $5, 4($v0)
+    lw      $6, 8($v0)
     la      $v0, crash_args
     lw      $v0, 0($v0)
     lw      $v1, 0($v0)
@@ -102,3 +171,17 @@ crash_entry:
     eret
     nop
     .end crash_entry
+
+    /* lv.q y sv.q de cada registro sobre 0($6): sobre una tabla hecha no hay que tocar la memoria de instrucciones */
+    .balign 8
+accesos:
+    .set    n, 0
+    .rept   128
+    jr      $v1
+    .word   0xD8C00000 | ((n >> 6) << 29) | (((n >> 1) & 31) << 16) | (n & 1)
+    .set    n, n + 1
+    .endr
+
+    .data
+    .balign 4
+guarda: .word 0, 0, 0

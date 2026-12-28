@@ -8,6 +8,9 @@
 #define FIN_DATOS (BASE_DATOS + 0xf41e00)
 #define PUNTOS_SOLOS
 #define AG_MAR 002c2ab0
+#define AG_TIRAS 0021e770
+#define AG_PARCHES 002c2b08
+#define AG_RELOJ 0x15f6b0
 #define AG_MAR_UV 0x1cb7c0
 #define AG_OJO 0x166fc0
 #define AG_FRENTE 0x1671d0

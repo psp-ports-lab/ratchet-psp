@@ -1,5 +1,5 @@
 """Programas 400, 402 y 419 de VU0 (coseno, seno y matriz desde tres ángulos) escritos a mano para la PSP. Mismas cuentas en el mismo orden:
-el resultado sale igual bit a bit. El seno y el coseno se calculan juntos, en pares. Los 19 niveles traen el mismo microcódigo (MD5_VUM).
+el resultado sale igual bit a bit. Lo único agregado es dejar el ángulo entre -pi y pi (ya lo está si es normal): con uno gigante la PS2 da un número cualquiera y la PSP daba NaN. El seno y el coseno se calculan juntos, en pares. Los 19 niveles traen el mismo microcódigo (MD5_VUM).
 Pisan: $1, C700, C710, C720, S010 (400 y 402) y además C010, C500-C530, C630, S731, S732 (419)."""
 MD5_VUM = 'b2345440'
 def par(ang):      # S700 = seno(ang), S701 = coseno(ang)
@@ -13,6 +13,8 @@ vsub.p C702, C710, C700
 vsub.p C712, C712, C700
 vmin.p C700, C700, C702
 vmax.p C700, C700, C712
+vmin.p C700, C700, C710
+vmax.p C700, C700, C710[-x,-y]
 vmul.p C702, C700, C700
 vmul.p C710, C700, C702
 vscl.p C712, C710, S720
@@ -35,6 +37,8 @@ vsub.s S701, S710, S010
 vsub.s S702, S712, S010
 vmin.s S010, S010, S701
 vmax.s S010, S010, S702
+vmin.s S010, S010, S710
+vmax.s S010, S010, S712
 vmul.s S702, S010, S010
 vmul.s S703, S010, S702
 vmul.s S700, S703, S720

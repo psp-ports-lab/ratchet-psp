@@ -23,6 +23,9 @@ static u32 us(void) { return sceKernelGetSystemTimeLow(); }
 #include "../sonido/snd989.h"
 void snd_me_frame(int), snd_me_resume(void), snd_me_halt(void);
 static char dir[200];
+#ifdef RECORRE
+char reg_dir[200];
+#endif
 #include "registro.h"
 static void apunta(const char *fmt, ...) { char t[256]; va_list a; va_start(a, fmt); int n = vsnprintf(t, sizeof t - 1, fmt, a); va_end(a); if (n > (int)sizeof t - 2) n = sizeof t - 2; t[n++] = '\n'; reg_escribe(0, t, n); }
 static int cmp(const void *a, const void *b) { u32 x = *(u32 *)a, y = *(u32 *)b; return x < y ? -1 : x > y; }
@@ -80,6 +83,9 @@ static void saca_foto(int k)
     do { if (++nf > 999) nf = 0; snprintf(q, sizeof q, "ms0:/PSP/PHOTO/RATCHET/foto_%03d.bmp", nf); } while (nf < 999 && sceIoGetstat(q, &st) >= 0); q[strlen(q) - 4] = 0;
     dib_espera(); dib_foto(q, k); static const char *T[] = { "Photo saved", "Photo saved", "Photo enregistrée", "Foto gespeichert", "Foto guardada", "Foto salvata" }; snprintf(dib_nota, sizeof dib_nota, "%s", T[log_idioma() % 6]); dib_nota_t = 50; apunta("foto %s", q);
 }
+#ifdef RECORRE
+#include "recorre.h"
+#endif
 /* La batería se consulta cada 10 segundos: la consulta es lenta. */
 static void mira_pila(void)
 {
@@ -99,6 +105,9 @@ static void juega(const char *inicio)
 #endif
     for (;;) {
         sceCtrlPeekBufferPositive(&p, 1);
+#ifdef RECORRE
+        rec_botones(&p, menu_ps2, k);
+#endif
 #ifdef PRUEBAF
         if (PRUEBAF == 4 && !menu_ps2 && pasos >= PASOF + 300 && pasos < PASOF + 310) p.Buttons |= PSP_CTRL_TRIANGLE;      /* abre la tienda como el jugador */
         if (PRUEBAF == 4 && menu_ps2 == 2) { static int nt; if (++nt > 400 && nt < 410) p.Buttons |= PSP_CTRL_TRIANGLE; }      /* y sale sin comprar */
@@ -192,6 +201,9 @@ static void juega(const char *inicio)
 #ifdef CAZA
             log_caza(&x, &y, &b); rx = ry = 0;
 #endif
+#ifdef RECORRE
+            rec_paso(&x, &y, &rx, &ry, &b);
+#endif
 #ifdef MATA       /* prueba: vuelve al punto de control cada tantos pasos, tenga lo que tenga en la mano */
             if (pasos % MATA == MATA - 1) { log_pierde(); log_vuelve(); apunta("vuelve"); }
 #endif
@@ -246,6 +258,9 @@ static void juega(const char *inicio)
             { static int cual = PRUEBAESCENA, sale_ = 60; if (log_modo() != 2 && !--sale_) { sale_ = 60; if (!log_escena_prueba(cual++)) { apunta("LISTO escenas"); reg_vacia(); sale_ = 1 << 30; } } }
 #endif
             if (log_modo() == 2 || log_modo() == 6) { dib_m.negro = 0; continue; } if (log_modo() == 3) break;
+#ifdef RECORRE
+            log_viaje_a = -1;
+#endif
             if (log_viaje_a % 100 == 1 && NIVEL == 0) { log_viaje_a = -1; pide_fin = 1; }      /* la nave de Clank deja Veldin */
             if (log_viaje_a >= 0) { int n = log_viaje_a % 100; log_viaje_a = -1; if (integrado && n < NNIV) { apunta("viaja al nivel %d", n); log_autoguarda(n); log_punto_control(1); guarda(pasos, 1); sale(ORD_VIAJE, n); } }
 #endif
@@ -253,6 +268,9 @@ static void juega(const char *inicio)
              { extern void lentas_di(int); if (pasos == 700) lentas_di(700); }
 #endif
              log_mano(pasos); log_solo(p.Lx, p.Ly, p.Buttons); int q = log_salio(); if (pide_fin) q = 3, pide_fin = 0;
+#ifdef RECORRE
+            log_viaje = log_video = 0; if (q == 3) q = 1; if (q) rec.cayo = 1;
+#endif
 #ifdef MUERE      /* prueba: vuelve al punto de control cada MUERE pasos */
             if (pasos % MUERE == 0) q = 1;
 #endif
@@ -323,7 +341,11 @@ static void juega(const char *inicio)
         }
 #endif
 #ifndef ROBOT
-        u32 cpu = us() - a - (d - e); if (corre) log1 += (l / (float)corre - log1) * .25f; otros += (cpu - l - otros) * .25f; s[0] += ge; if (cpu > peor) peor = cpu; uso[act]++; int hecho = act; act = ritmo(normal, log1, otros, ge);
+        u32 cpu = us() - a - (d - e); if (corre) log1 += (l / (float)corre - log1) * .25f; otros += (cpu - l - otros) * .25f; s[0] += ge; if (cpu > peor) peor = cpu; uso[act]++; int hecho = act;
+#ifdef RECORRE
+        rec_cuadro(l, cpu, ge, corre);
+#endif
+        act = ritmo(normal, log1, otros, ge);
         if (op_cuadros == 3) { static u32 m3; m3 += 33333; int f3 = m3 - us(); if (f3 < -16000 || f3 > 33333) m3 = us(); else if (f3 > 500) sceKernelDelayThread(f3); }      /* 30 fijos: Libre con un mínimo de 33 ms por imagen */
         u32 meta = antes + hecho * 20000, h = us(); if ((int)(meta - h) > 0) { u32 falta = meta - h; if (falta > tarde) { falta -= tarde; tarde = 0; if (falta > 500) sceKernelDelayThread(falta); } else tarde -= falta; } else tarde += h - meta;
         fin_v = us(); dormido += fin_v - h; antes = fin_v;
@@ -344,7 +366,10 @@ int main(int c, char **v)
 {
     static const char *E[] = ESTADOS; char q[256]; const char *b = strrchr(v[0], '/'); if (b) snprintf(dir, sizeof dir, "%.*s", (int)(b - v[0]) + 1, v[0]);
     __asm__ volatile("ctc1 $0, $31"); sceKernelStartThread(sceKernelCreateThread("avisos", avisos, 0x11, 0x1000, 0, 0), 0, 0);
-    scePowerSetClockFrequency(333, 333, 166); snprintf(q, sizeof q, "%sjunto.txt", dir); sceIoRemove(q); apunta("arranca en %s, memoria libre %u KB", dir, (unsigned)sceKernelTotalFreeMemSize() >> 10);
+#ifdef RECORRE
+    strcpy(reg_dir, dir); { char *z = strstr(dir, "REC/"); if (z) memmove(z, z + 3, strlen(z + 3) + 1); } rec_empieza();
+#endif
+    scePowerSetClockFrequency(333, 333, 166); snprintf(q, sizeof q, "%sjunto.txt", reg_dir); sceIoRemove(q); apunta("arranca en %s, memoria libre %u KB", dir, (unsigned)sceKernelTotalFreeMemSize() >> 10);
 #ifndef EXPLORA
     log_inicia(dir); apunta("memoria del juego lista");      /* primero: instala el registro de caidas */
 #endif

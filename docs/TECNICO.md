@@ -763,8 +763,64 @@ Cada planeta empieza de una copia de la memoria ya cargada. Antes salía de PCSX
 - `check_repo.py` revisa que no entren archivos del juego.
 - Licencia GPL-3.0, por los lectores de OpenRAC.
 
+## Recorrido de prueba (`-DRECORRE`)
+
+- Pasa solo por los 19 planetas y mide: 12 lugares por planeta (cajas del nivel, repartidas), 4 segundos en cada uno girando la cámara y golpeando. `psp/recorre` es el lanzador, `junto/recorre.h` lo que hace cada planeta.
+- Va en `PSP/GAME/RATCHETREC` y lee los datos de `PSP/GAME/RATCHET`. Escribe solo en su carpeta: no toca partidas ni ajustes. Tarda unos 30 minutos.
+- Deja `informe.txt` (una línea por lugar), `resumen.txt`, `fotos/` y los registros de cada planeta. Si un planeta se cae o se cuelga, lo anota y sigue con el siguiente; si la consola se apaga, al abrirlo otra vez continúa.
+- Corre en modo Libre, entra a cada planeta sin partida y no prueba misiones, jefes ni compras.
+- En PPSSPP completan los 19. Las charlas con personajes no se saltan con Start: el recorrido les acorta el final.
+
+### Primer recorrido en la PSP (0.1.2)
+
+- 16 de 19 planetas completos. FPS medios: Veldin 45, Novalis 37, Aridia 38, Kerwan 34, Eudora 41, Rilgar 48, Blarg 48, Umbris 45, Batalia 27, Gaspar 29, Orxon 44, Gemlik 40, Oltanis 48, Quartu 29, Kalebo III 29. De 182 lugares, 17 bajan de 25 FPS (Quartu, Kalebo III, Batalia, Gaspar y uno de Aridia).
+- **Pokitaru se caía en la escena de llegada.** `pospase.py` tomó por tabla de saltos un número de los datos que coincidía con una etiqueta (`L_231800`), y al creer que esa rutina no volvía borró `move $19, $4` y unas 25 instrucciones más. Los saltos por tabla van por `$25`; una rutina que vuelve por otro registro ya no se confunde. Los otros 18 planetas quedan iguales.
+- **Hoven se caía en el segundo lugar.** El juego lee un vector en una dirección que no es múltiplo de 16. La PS2 la redondea; `lv.q` y `sv.q` se caen, y PPSSPP no lo muestra. `psp/caja` repite el acceso redondeado y sigue; en el hueco de un salto redondea `pospase.py`. No cuesta nada cuando la dirección está bien.
+- **La Flota de Drek se colgó al ir al segundo lugar**, sin caída, y el Media Engine dejó de contestar a la vez. Causa sin confirmar: el recorrido ahora anota por dónde anda el procesador y qué espera cada hilo.
+- `perfil.bin` guarda, por lugar, en qué instrucción estaba el procesador cada 2 ms.
+
+### Lava de Gaspar
+
+Faltaban dos dibujos propios del planeta 9 y se veía el vacío. `coladas()` hace las tiras que bajan por los cerros (0x21e770): dos pasadas de la misma textura animada, la segunda al 75 % y al doble de velocidad. `mar()` tapa los huecos de la cuadrícula con 10 parches (0x2c2b08, `AG_PARCHES`). Comprobado en PPSSPP; falta en la consola. Después de cambiar `masret.txt` hay que actualizarlo dentro de `perfiles.zip`.
+
 ## Pendiente
 
 - Medir en la consola el metal y los planetas que no se han jugado. Terminar cada planeta jugando.
 - Reposo. Error 80650051 del video en el segundo procesador.
-- Capas de fondo de los planetas 9, 11, 13 y 17; efectos que no entraron en 8 y 11.
+- Capas propias de los planetas 11, 13 y 17 (revisar cuáles se notan; el océano de Pokitaru ya se dibuja); efectos que no entraron en 8 y 11.
+
+## Lluvia, líneas y capas que no entraban
+
+- **La lluvia salía en abanico.** Las partículas de línea (forma 3) guardan un número en cada punta. Creíamos que eran dos anchos. El microcódigo `vu1_101084` (0x508) dice otra cosa: el
+  primero es el medio ancho y el segundo la proporción que queda en la otra punta. La lluvia usa 0,015 y 1, así que cada gota se abría hasta medio metro. También corrige las chispas (0,09 y 0,5) y las estelas.
+- **Forma 2:** línea de un punto sin textura. La usan los disparos de Kerwan (`spawn_beam_shot_particle`) y las estelas de Kalebo III (`spawn_pulled_streak_particle`), que no llenan ni ancho ni textura.
+- **Río de Pokitaru:** no se veía porque la lista de tiras de los efectos se llenaba (48 tiras, 2.600 puntos). En Batalia y Pokitaru ahora caben 140 y 6.400, y en todos los planetas las tiras
+  que quedan fuera de la pantalla ya no ocupan lugar (`tira_fuera`).
+
+## Segundo recorrido en la PSP
+
+- **17 de 19 planetas completos.** Pokitaru ya no falla y Veldin final corrió por primera vez en la consola (28,8 FPS). Se colgaron Hoven y la Flota de Drek, los dos al ir al segundo lugar.
+- **Hoven: la pila fuera de su sitio.** `update_electric_arcs` reserva espacio moviendo `sp`, lo guarda en memoria y lo recupera. El traductor lo guardaba como dirección de PS2 y no lo convertía al
+  leerlo. La PSP mata al hilo (`estado 20`) si `sp` está fuera de su pila cuando llega una interrupción; PPSSPP no lo mira. Ahora se convierte al leer. Al guardar tampoco se mueve `sp`: otras seis
+  funciones lo dejaban mal durante una instrucción.
+- **Flota: vuelta sin fin en `MobyProc`.** El avance de la animación repite hasta que la fracción baja de 1. Con NaN, infinito o un número enorme no salía nunca. Desde 256 vuelve a cero, y se anota
+  `ANIMACION IMPOSIBLE` con el personaje. El origen está en el tercer recorrido.
+- **`el Media Engine deja de mezclar`** al final del registro sale porque el recorrido lo apaga antes de irse. No es una falla.
+- **Kalebo III p09 a p11** no sirven para medir: Ratchet cae al vacío y el juego recarga el punto de control en cada paso.
+- **Más lentos:** Quartu (paso de hasta 24 ms), Batalia, Gaspar y Veldin final. En Quartu y Batalia lo que más pesa es `eval_marked_moby_joints` (7 a 10 %); después, `coll_line`.
+- **Pasada corta:** `lista.txt` junto al lanzador dice qué planetas recorrer (`12 17 11 8`). Sin ella van los 19.
+
+## Tercer recorrido en la PSP (pasada corta)
+
+- **Los 7 planetas completos.** Hoven 48,8 FPS de media y la Flota 38,1: ya no se cuelgan. Pokitaru 37,2, Batalia 25,8, Oltanis 48,0, Gaspar 27,8 y Quartu 27,7.
+- **De dónde salía el NaN de la Flota.** `spiderbot_update` divide entre un ángulo que todavía vale cero. En la PS2 eso da un número enorme y su coseno, uno cualquiera pero finito. En la PSP el
+  polinomio del seno se iba a infinito y a NaN, que quedaba guardado como velocidad. `vu_mano.py` deja ahora el ángulo entre -pi y pi; con ángulos normales no cambia nada. La guarda de `MobyProc` se queda.
+- **Tiras de los efectos con niebla.** La plantilla de la PS2 la lleva (`PRIM 0x7C`) y `tiras()` la apagaba: la cascada lejana de Batalia brillaba de más.
+- **Huesos (`eval_marked_moby_joints`, tramos L, M y N de `parches_log.py`).** Abrir los giros de 16 bits pasa por la VFPU de a cuatro: la vuelta de mezcla baja de 144 a 28 instrucciones y la
+  normalizada de 202 a 87. Además, `cache 0x18` prepara la línea de cada hueso sin leerla de memoria, porque se escribe entera.
+- **`FastTweenColor` (tramo K):** 90 instrucciones a 30. K, L, M y N se compararon con el código anterior en PPSSPP con datos al azar (400.000 colores y 60.000 huesos): salen iguales bit a bit.
+- **Tramos que cruzan un bloque:** si uno a mano pasa por encima de un comienzo de bloque, `traduce.py` corta también donde termina. Antes seguía con el resto del original.
+- **Medido en la consola** (mismos lugares): Flota de 38,1 a 40,7 FPS y Quartu de 27,7 a 30,3 (un paso baja de 16,4 a 15,5 ms). Hoven, Oltanis, Pokitaru, Batalia y Gaspar quedan igual: ahí manda el dibujo.
+- **`tira_fuera` en la VFPU:** la caja de cada tira se saca con `vmin`/`vmax` de tres ejes. Era el 6 % de la CPU en Batalia y el 7,6 % en Pokitaru. Decide igual que antes en 60.000 casos. Falta medirlo.
+- **Capas que no entraban en Pokitaru:** faltaban puntos, no tiras (piden unos 8.200 al cargar). `MAXTV` sube a 9.600 solo en ese planeta y ya no queda ninguna fuera.
+- En PPSSPP completan los 19 planetas con todo esto.

@@ -11,6 +11,8 @@ static void lee_efectos(void)
 static u32 alfa2(u32 c, float f) { int a = (c >> 24) * 2 * f; return (c & 0xFFFFFF) | (u32)(a > 255 ? 255 : a < 0 ? 0 : a) << 24; }      /* 128 es opaco en la PS2 */
 static Caja *caja_n(int tex, int mez) { if (ncj >= MAXE || tex >= nep + nee) return 0; Caja *c = cj + ncj; c->tex = tex; c->mez = mez; c->fijo = 1; c->sig = cab_e[mez][tex]; cab_e[mez][tex] = ncj++; return c; }
 static float hondo(const float *p) { return (p[0] - ojo[0]) * fx[0] + (p[1] - ojo[1]) * fx[1] + (p[2] - ojo[2]) * fx[2]; }
+/* líneas de un punto de grosor, sin textura (los disparos de Kerwan y las estelas de Kalebo III) */
+typedef struct { u32 c; float x, y, z; } VL; static VL ln_[64][2]; static int nln;
 /* rectángulo de centro p y medios lados a, b */
 static void rect(int tex, int mez, u32 col, const float *p, const float *a, const float *b)
 {
@@ -29,15 +31,19 @@ static void particulas(void)
         for (int j = 0; j < 8; j++) {
             const u8 *q = &R8(pool + (g * 8 + j) * 64); if (!(bits >> j & 1) || q[1] & 128) continue; const float *p = (const float *)(q + 16), *p2 = (const float *)(q + 32);
             int forma = q[1] & 3, mez = q[3] == 72; float d = hondo(p); if (dib_rend && j & 1 && (d > 25 || d < -8) && (q[0] == 4 || q[0] == 6 || q[0] == 22) && *(s16 *)(q + 10) > 1) { *(s16 *)(q + 10) = 1; continue; }      /* Rendimiento: la mitad de las chispas y el humo lejanos termina antes; las quita el propio juego */
+            if (forma == 2) {
+                if (nln < 64 && d > .1f && hondo(p2) > .1f) { VL *x = ln_[nln++]; x[0] = (VL){ alfa2(*(u32 *)(q + 4), 1), p[0], p[1], p[2] }; x[1] = (VL){ alfa2(*(u32 *)(q + 12), 1), p2[0], p2[1], p2[2] }; }
+                continue;
+            }
             float n = (q[9] & 15) * .25f, l = (q[9] >> 4) * 32.f, f = d - n, h = (l - d) * (1 / 16.f); if (q[2] >= nep) continue;
             if (h < f) f = h; if (f <= 0) continue; if (f > 1) f = 1; u32 c = alfa2(*(u32 *)(q + 4), f); if (!(c >> 24)) continue;
             if (forma < 2) {
                 float r = *(float *)(q + 12) * (.5f / 210000), e[4] = { p[0], p[1], p[2], r }; if (entra(e, 1e4f) < 0) continue; float w = q[8] * (6.2831853f / 256);
                 if (!forma) de_frente(q[2], mez, c, p, r, w); else { float co = cosf(w) * r, s = sinf(w) * r, a[3] = { co, s, 0 }, b[3] = { -s, co, 0 }; rect(q[2], mez, c, p, a, b); }
-            } else {      /* línea entre dos lugares; el ancho va en el cuarto número de cada uno */
+            } else {      /* cinta entre dos lugares: el cuarto número del primero es el medio ancho y el del segundo, cuánto de ese ancho queda en la otra punta (lluvia 0,015 y 1; chispas 0,09 y 0,5) */
                 float v[3], o[3], a[3], m; for (int k = 0; k < 3; k++) v[k] = p2[k] - p[k], o[k] = p[k] - ojo[k]; a[0] = v[1] * o[2] - v[2] * o[1]; a[1] = v[2] * o[0] - v[0] * o[2]; a[2] = v[0] * o[1] - v[1] * o[0];
-                m = a[0] * a[0] + a[1] * a[1] + a[2] * a[2]; if (m < 1e-9f || m != m || hondo(p2) < .1f) continue; m = .5f / sqrtf(m); Caja *x = caja_n(q[2], mez); if (!x) return; u32 c2 = alfa2(*(u32 *)(q + 12), f);
-                for (int i = 0; i < 4; i++) { const float *z = i & 2 ? p2 : p; float s = (i & 1 ? m : -m) * z[3]; x->v[i] = (VE){ i & 1, i >> 1, i & 2 ? c2 : c, z[0] + a[0] * s, z[1] + a[1] * s, z[2] + a[2] * s }; }
+                m = a[0] * a[0] + a[1] * a[1] + a[2] * a[2]; if (m < 1e-9f || m != m || hondo(p2) < .1f) continue; m = p[3] / sqrtf(m); Caja *x = caja_n(q[2], mez); if (!x) return; u32 c2 = alfa2(*(u32 *)(q + 12), f);
+                for (int i = 0; i < 4; i++) { const float *z = i & 2 ? p2 : p; float s = (i & 1 ? m : -m) * (i & 2 ? p2[3] : 1); x->v[i] = (VE){ i & 1, i >> 1, i & 2 ? c2 : c, z[0] + a[0] * s, z[1] + a[1] * s, z[2] + a[2] * s }; }
             }
         }
     }
@@ -95,6 +101,10 @@ static void suelta_efectos(void)
 #endif
     
     sceGuTexFilter(GU_LINEAR, GU_LINEAR); sceGuTexScale(1, 1); sceGuClutMode(GU_PSM_8888, 0, 0xFF, 0); sceGuTexMode(GU_PSM_T8, 0, 0, 1);
+    if (nln) {
+        VL *v = sceGuGetMemory(nln * 2 * sizeof *v); memcpy(v, ln_, nln * 2 * sizeof *v); sceGuDisable(GU_TEXTURE_2D); sceGuDisable(GU_FRAGMENT_2X); sceGuBlendFunc(GU_ADD, GU_SRC_ALPHA, GU_ONE_MINUS_SRC_ALPHA, 0, 0);
+        sceGuDrawArray(GU_LINES, GU_COLOR_8888 | GU_VERTEX_32BITF | GU_TRANSFORM_3D, nln * 2, 0, v); sceGuEnable(GU_TEXTURE_2D); sceGuEnable(GU_FRAGMENT_2X); nln = 0;
+    }
     for (int z = 0; z < 3; z++) {
         int puesto = 0;
         for (int t = 0; t < nep + nee; t++) {
@@ -107,12 +117,12 @@ static void suelta_efectos(void)
     }
     sceGuDisable(GU_FRAGMENT_2X); sceGuTexFunc(GU_TFX_MODULATE, GU_TCC_RGBA); sceGuDepthMask(0); sceGuBlendFunc(GU_ADD, GU_SRC_ALPHA, GU_ONE_MINUS_SRC_ALPHA, 0, 0); sceGuTexWrap(GU_REPEAT, GU_REPEAT); sceGuTexFilter(GU_LINEAR_MIPMAP_NEAREST, GU_LINEAR); sceGuEnable(GU_FOG);
 }
-/* Las tiras que pidieron los efectos, en su orden */
+/* Las tiras que pidieron los efectos, en su orden. Con niebla, como en la PS2 (PRIM 0x7C) */
 static void tiras(void)
 {
     static int av; if (log_ti_falta && !av++) anota("efectos: no entraron %d tiras", log_ti_falta); if (!log_nti) return;
     VTira *v = sceGuGetMemory(log_ntv * sizeof *v); for (int i = 0; i < log_ntv; i++) { VTira q = log_tv[i]; q.c = alfa2(q.c, 1); v[i] = q; }
-    static const float ID[12] = { 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0 }; modelo(ID); sceGuDisable(GU_FOG); sceGuDisable(GU_ALPHA_TEST); sceGuDisable(GU_CULL_FACE); sceGuEnable(GU_BLEND); sceGuEnable(GU_TEXTURE_2D); sceGuDepthMask(1); sceGuEnable(GU_FRAGMENT_2X); sceGuTexFunc(GU_TFX_MODULATE, GU_TCC_RGBA);
+    static const float ID[12] = { 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0 }; modelo(ID); sceGuEnable(GU_FOG); sceGuDisable(GU_ALPHA_TEST); sceGuDisable(GU_CULL_FACE); sceGuEnable(GU_BLEND); sceGuEnable(GU_TEXTURE_2D); sceGuDepthMask(1); sceGuEnable(GU_FRAGMENT_2X); sceGuTexFunc(GU_TFX_MODULATE, GU_TCC_RGBA);
     sceGuTexFilter(GU_LINEAR, GU_LINEAR); sceGuTexScale(1, 1); sceGuTexOffset(0, 0); sceGuClutMode(GU_PSM_8888, 0, 0xFF, 0); sceGuTexMode(GU_PSM_T8, 0, 0, 1);
     for (int i = 0, pu = -1, me = -1; i < log_nti; i++) {
         const Tira *q = log_ti + i; int t = nep + q->tex; if (t >= nep + nee) continue; if (q->mez != me) { me = q->mez; if (!me) sceGuBlendFunc(GU_ADD, GU_SRC_ALPHA, GU_ONE_MINUS_SRC_ALPHA, 0, 0); else sceGuBlendFunc(me == 1 ? GU_ADD : GU_REVERSE_SUBTRACT, GU_SRC_ALPHA, GU_FIX, 0, 0xFFFFFF); }
@@ -126,11 +136,14 @@ static void efectos(void)
     if (!te) return; re_mira();
 #ifdef AGUA
 #ifdef AG_MAR
+#ifdef AG_TIRAS
+    coladas();
+#endif
     mar();
 #endif
     agua();
 #endif
-    ncj = 0; memset(cab_e, -1, sizeof cab_e); static const float X[3] = { 1, 0, 0 };
+    ncj = nln = 0; memset(cab_e, -1, sizeof cab_e); static const float X[3] = { 1, 0, 0 };
     for (int i = 0; i < nsom; i++) { float a[3] = { som[i].r, 0, 0 }, b[3] = { 0, som[i].r, 0 }; rect(nep, 0, som[i].c, som[i].p, a, b); } int n0 = ncj;
     int ns = R32(0x15f534); for (int i = 0; i < ns && i < 32; i++) { const float *s = RF(0x16e180 + i * 32); float a[3] = { s[3], 0, 0 }, b[3] = { 0, s[3], 0 }; rect(nep, 0, 0x96808080, s, a, b); }
     particulas(); int n1 = ncj;

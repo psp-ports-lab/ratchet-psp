@@ -5,7 +5,7 @@ u8 *const log_ram = (u8 *)BASE;
 void log_anota(const char *fmt, ...) { char t[256]; va_list a; va_start(a, fmt); vsnprintf(t, sizeof t, fmt, a); va_end(a); anota("%s", t); }
 void log_inicia(const char *d)
 {
-    char q[256]; strncpy(dir, d, sizeof dir - 1); snprintf(q, sizeof q, "%slogica.txt", dir); sceIoRemove(q); carga_caja();
+    char q[256]; strncpy(dir, d, sizeof dir - 1); snprintf(q, sizeof q, "%slogica.txt", reg_dir); sceIoRemove(q); carga_caja();
     SceUID m = sceKernelAllocPartitionMemory(2, "ps2", PSP_SMEM_Addr, RAM + 0x4000 + 0x4000, (void*)(BASE - 0x4000)); if (m < 0) alto("memoria", m);
 }
 #include "textos.h"
@@ -38,9 +38,20 @@ u32 sust_002a1e38(void) { return 0; }
 /* draw_env_overlay_mesh(cuántos, puntos, colores, texturas): el quinto argumento (recortar) no hace falta. La textura y la mezcla son los últimos
  * registros que el efecto mandó a la gráfica: están justo antes del cursor de la lista, en paquetes de 48 bytes. */
 VTira log_tv[MAXTV]; Tira log_ti[MAXTI]; int log_nti, log_ntv, log_ti_falta;
+/* una esfera alrededor de la tira contra el cono que encierra la pantalla */
+static int tira_fuera(u32 n, u32 p)
+{
+    float a[4] __attribute__((aligned(16))), b[4] __attribute__((aligned(16))), ra = 0, d = 0, l = 0; const float *q = &EF(p), *o = &EF(0x166ec0), *f = &EF(0x1670d0);
+    /* la caja que encierra los puntos, los tres ejes a la vez. Solo pisa C700, C710 y C720, los de paso del código traducido */
+    __asm__ volatile(".set push\n.set noreorder\n lv.s S700, 0(%0)\n lv.s S701, 4(%0)\n lv.s S702, 8(%0)\n addiu %1, %1, -1\n vmov.t C710, C700\n"
+        "1: lv.s S720, 12(%0)\n lv.s S721, 16(%0)\n lv.s S722, 20(%0)\n addiu %1, %1, -1\n vmin.t C700, C700, C720\n vmax.t C710, C710, C720\n bgtz %1, 1b\n addiu %0, %0, 12\n"
+        " sv.q C700, %2\n sv.q C710, %3\n .set pop" : "+r"(q), "+r"(n), "=m"(a), "=m"(b) : : "memory");
+    for (int k = 0; k < 3; k++) { float c = (a[k] + b[k]) * .5f - o[k], e = (b[k] - a[k]) * .5f; ra += e * e; d += c * f[k]; l += c * c; }
+    ra = sqrtf(ra); if (d < -ra) return 1; l -= d * d; l = l > 0 ? sqrtf(l) : 0; return l - d * .95f > ra * 1.3794f;
+}
 u32 sust_001fde48(u32 n, u32 p, u32 col, u32 uv)
 {
-    static u32 tex, mz = 0x44, fi, cl = 5; u32 vi = 0; if (n < 3 || n > 1000) return 0; if (log_nti >= MAXTI || log_ntv + n > MAXTV) { log_ti_falta++; return 0; }
+    static u32 tex, mz = 0x44, fi, cl = 5; u32 vi = 0; if (n < 3 || n > 1000 || tira_fuera(n, p)) return 0; if (log_nti >= MAXTI || log_ntv + n > MAXTV) { log_ti_falta++; return 0; }
     for (u32 k = 0, q = E32(0x161280) - 48; k < 24 && q - 0x100000 < 0x1e00000 && E32(q + 12) == 0x50000002 && E32(q + 20) == 0x10000000; k++, q -= 48) { u32 r_ = E32(q + 40); if (r_ > 127) break; u32 b = r_ == 6 ? 1 : r_ == 0x42 ? 2 : r_ == 8 ? 4 : 0; if (!b || vi & b) continue; vi |= b; if (b == 1) tex = E32(q + 32); else if (b == 2) mz = E32(q + 32), fi = E32(q + 36); else cl = E32(q + 32); }
 #ifdef VETIRA
     { static u32 vv[60]; static int nv; u32 h = tex << 16 ^ mz << 8 ^ n; int k = 0; while (k < nv && vv[k] != h) k++; if (k == nv && nv < 60) { vv[nv++] = h; anota("tira: %d puntos, textura %d, mezcla %02x fija %d, borde %x, vistos %d, color %08x, en %.1f %.1f %.1f", (int)n, (int)tex, (unsigned)mz, (int)fi, (unsigned)cl, (int)vi, (unsigned)E32(col), EF(p), EF(p + 4), EF(p + 8)); } }
@@ -164,6 +175,12 @@ void log_efectos(void)
 #ifdef AG_MAR
     ag_nmar = 0;
 #endif
+#ifdef AG_TIRAS
+    ag_ntir = 0;
+#endif
+#ifdef AG_PARCHES
+    ag_npar = 0;
+#endif
 #endif
 #ifdef VELISTA      /* prueba: cada función distinta que el nivel pide dibujar */
     { static u32 vi[80]; static int nv; for (int l = 0; l < 4; l++) for (u32 i = 0; i < E32(0x15f524 + l * 4) && i < 64; i++) { u32 f = E32(0x16d980 + l * 0x200 + i * 4); int k = 0; while (k < nv && vi[k] != f) k++; if (k == nv && nv < 80) { vi[nv++] = f; anota("lista %d pide %06x clase %d", l, (unsigned)f, *(s16 *)(ram + (E32(0x16d980 + l * 0x200 + 0x100 + i * 4) & 0x1ffffff) + 0xa6)); } } }
@@ -226,6 +243,12 @@ void log_lugar(int paso)
 }
 #endif
 /* Si la posición de Ratchet deja de ser un número, anota qué partes de su ficha están mal, las limpia y lo devuelve al último lugar bueno. */
+/* traduce.py deja aquí el personaje cuya animación tenía una fracción imposible y volvió a cero */
+static void mira_animacion(void)
+{
+    static int av; u32 m = *(u32 *)(BASE - 0x2904); if (!m) return; *(u32 *)(BASE - 0x2904) = 0; if (av++ < 8 && m < 0x1fe0000)
+    anota("ANIMACION IMPOSIBLE: moby %x clase %d, secuencia %d de cuadro %d a %d, velocidad %08x, del cuadro %08x", (unsigned)m, (int)(E32(m + 0xa4) >> 16), (int)(E32(m + 0x50) >> 16 & 255), (int)(E32(m + 0x50) & 255), (int)(E32(m + 0x50) >> 8 & 255), (unsigned)E32(m + 0x58), (unsigned)E32(m + 0x5c));
+}
 static void mira_heroe(void)
 {
     static int av; static float an[3]; const float *h = &EF(HEROE); if (h[0] - h[0] == 0 && h[1] - h[1] == 0 && h[2] - h[2] == 0) { memcpy(an, h, 12); return; } av++; if (av < 4)
@@ -305,7 +328,7 @@ u32 log_cuadro(void) { u32 a = sceKernelGetSystemTimeLow(); limpia_listas(); E32
 #endif
     { u32 md = E32(0x15f6a8); if (md == 2 || md == 6) { if (!setjmp(vuelta)) llama_ps2(md == 2 ? 0x29a300 : 0x291868, 0, 0); if (E32(0x15f6a8) != md) escena_fin(); mira_salto(); return sceKernelGetSystemTimeLow() - a; } }
 #endif
-    if (!setjmp(vuelta)) llama_ps2(ENTRADA, 0, 0); mira_salto(); mira_heroe(); log_dialogo = E32(0x00179200 + 0x14);
+    if (!setjmp(vuelta)) llama_ps2(ENTRADA, 0, 0); mira_salto(); mira_heroe(); mira_animacion(); log_dialogo = E32(0x00179200 + 0x14);
 #ifdef MENU
     if (E32(0x15f6a8) != 2 && !esc_f)      /* tras una escena lo sigue el juego; tras un video, aqui */
 #endif

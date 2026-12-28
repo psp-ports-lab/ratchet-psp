@@ -5,7 +5,11 @@
 typedef struct { char m[4]; int idioma, rend, nit; u8 op[16]; } Ajustes; static Ajustes aj; static u8 *tx; static u32 tx_max, tx_en, tx_cuantos, tx_cuantos2; static int tx_hay = -1;
 static const char *tx_ruta(int nivel, const char *n) { static char za[256]; snprintf(za, sizeof za, "%s", dir); if (!nivel) { int l = strlen(za); if (l) za[l - 1] = 0; char *zb = strrchr(za, '/'); if (zb) zb[1] = 0; else snprintf(za, sizeof za, "%s", dir); } strncat(za, n, sizeof za - strlen(za) - 1); return za; }
 static int tx_consola(void) { int zv = 1; sceUtilityGetSystemParamInt(PSP_SYSTEMPARAM_ID_INT_LANGUAGE, &zv); return zv == PSP_SYSTEMPARAM_LANGUAGE_FRENCH ? 2 : zv == PSP_SYSTEMPARAM_LANGUAGE_GERMAN ? 3 : zv == PSP_SYSTEMPARAM_LANGUAGE_SPANISH ? 4 : zv == PSP_SYSTEMPARAM_LANGUAGE_ITALIAN ? 5 : 0; }
-static void aj_guarda(void) { SceUID f = sceIoOpen(tx_ruta(0, "ajustes.dat"), PSP_O_WRONLY | PSP_O_CREAT | PSP_O_TRUNC, 0777); if (f < 0) { anota("no se pudo guardar ajustes"); return; } sceIoWrite(f, &aj, sizeof aj); sceIoClose(f); }
+static void aj_guarda(void) {
+#ifdef RECORRE
+    return;
+#endif
+    SceUID f = sceIoOpen(tx_ruta(0, "ajustes.dat"), PSP_O_WRONLY | PSP_O_CREAT | PSP_O_TRUNC, 0777); if (f < 0) { anota("no se pudo guardar ajustes"); return; } sceIoWrite(f, &aj, sizeof aj); sceIoClose(f); }
 static void tx_pone(int nuevo);
 #include "opciones_psp.h"
 u32 log_textos_tam(void) { SceUID f = sceIoOpen(tx_ruta(1, "textos.bin"), PSP_O_RDONLY, 0); u32 c[2] = {0}; if (f < 0) return 0; sceIoRead(f, c, 8); sceIoClose(f); return c[0] == 0x31545854 ? c[1] : 0; }

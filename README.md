@@ -94,13 +94,13 @@ The story, levels and difficulty are the ones of the original. **Options > PSP**
 - Weapons, gadgets, shops, scenes played by the game engine, music, voices and saving.
 - Original lighting, water, sky and the chrome reflections.
 
-Every planet was started in PPSSPP. On the console, only a few planets have been played.
+All 19 planets have run on a real PSP-2000 in an automatic tour that visits several places of each one. Only a few have been played by hand.
 
 ## What is missing
 
 - **Playing it through.** Nobody has checked that every planet can be finished.
-- **Speed.** The goal is 25 FPS or more. Measured on a PSP-2000: Veldin held 25 FPS for 98 % of the time, and Novalis averages about 29.
-  Kerwan, a heavy one, averaged 27 with drops below 25. Veldin and Kerwan are from earlier versions, and the other planets have not been measured.
+- **Speed.** The goal is 25 FPS or more, and every planet averages above that on a PSP-2000. The heaviest are Batalia (26), Kalebo III (27), Gaspar (28), the final Veldin (29) and Quartu (30);
+  the others go from 32 to 49. With many enemies or wide views it can still drop below 20 for a while.
 - Now and then Ratchet slides on his own for a moment. If it happens to you, please send your logs.
 - Moving lights do not light up the ground, and the far background of planets 9, 11, 13 and 17 is incomplete.
 - Sleep mode has not been tested enough on a console.

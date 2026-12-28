@@ -76,10 +76,15 @@ static char dir[200];
 static u32 us(void) { return sceKernelGetSystemTimeLow(); }
 
 /* ---- registro: cada línea se escribe y se cierra, para que quede aunque la consola se cuelgue ---- */
+#ifdef RECORRE
+extern char reg_dir[200];
+#else
+#define reg_dir dir
+#endif
 static void anota(const char *fmt, ...)
 {
     char p[256], t[256]; va_list a; va_start(a, fmt); int n = vsnprintf(t, sizeof t - 1, fmt, a); va_end(a); if (n > (int)sizeof t - 2) n = sizeof t - 2; t[n++] = '\n';
-    snprintf(p, sizeof p, "%spasos.txt", dir); SceUID f = sceIoOpen(p, PSP_O_WRONLY | PSP_O_CREAT | PSP_O_APPEND, 0777); if (f >= 0) { sceIoWrite(f, t, n); sceIoClose(f); }
+    snprintf(p, sizeof p, "%spasos.txt", reg_dir); SceUID f = sceIoOpen(p, PSP_O_WRONLY | PSP_O_CREAT | PSP_O_APPEND, 0777); if (f >= 0) { sceIoWrite(f, t, n); sceIoClose(f); }
 }
 static const char *en = "inicio"; static int en_vista = -1;
 /* Espera al GE; si no termina en 4 s, lo dice en pantalla y en pasos.txt en vez de quedarse en negro. */

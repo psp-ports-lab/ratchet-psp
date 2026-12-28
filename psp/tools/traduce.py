@@ -28,7 +28,7 @@ R = ['$%d' % i for i in range(32)]
 SALVA = {16, 17, 18, 19, 20, 21, 22, 23, 30}; SALVAM = sum(1 << r for r in SALVA)
 
 # ---- memoria delante de B ----
-SOM, VFM, TMP, QACC = -0x3000, -0x2E00, -0x2C00, -0x2BC0   # sombra de r, vf en memoria, temporales
+SOM, VFM, TMP, QACC, ANIM = -0x3000, -0x2E00, -0x2C00, -0x2BC0, -0x2904   # sombra de r, vf en memoria, temporales
 som0 = lambda r, k=0: '%d($28)' % (SOM + 16 * r + k)
 ALIAS = {}; som = lambda r, k=0: som0(ALIAS.get(r, r), k)     # $1 prestado a otro registro: su sombra sigue siendo la de $1
 class Lento(Exception): pass
@@ -193,6 +193,10 @@ for a, i in ins.items():
         if s[1] in ins: lideres.add(s[1])
 lideres |= {x for x in apunta if x in ins}
 lideres = {x for x in lideres if x in ins}
+if len(sys.argv) > 6:      # un tramo a mano que pasa por encima de un comienzo de bloque tiene que terminar en otro comienzo
+    for x, y in re.findall(r'^#@ (\w+) (\w+)', open(sys.argv[6], encoding='utf8').read(), re.M):
+        x, y = int(x, 16), int(y, 16)
+        if y in ins and any(x < z < y for z in lideres): lideres.add(y)
 orden = sorted(lideres); sig = {}
 bloques = {}
 for a in orden:
@@ -912,7 +916,9 @@ def emite0(e, i, n):
             return lento(e, i, m)
         b = e.base(s, i.im)
         if t == 29 and o == 43 and '$at' not in b and '$1)' not in b: e('subu $at, $29, $28'); return e('sw $at, %s' % b)      # la pila se guarda como dirección de PS2
-        if t == 29 and o == 43: e('subu $29, $29, $28'); e('sw $29, %s' % b); return e('addu $29, $29, $28')
+        if t == 29 and o == 43:      # sin mover $sp ni un instante: si justo hay una interrupción y $sp está fuera de la pila del hilo, la PSP mata al hilo
+            x = next(y for y in (24, 25, 15, 14, 13) if y != e.A and y != s and '$%d)' % y not in b); e('sw $%d, %d($28)' % (x, TMP + 4)); e('subu $%d, $29, $28' % x); e('sw $%d, %s' % (x, b)); return e('lw $%d, %d($28)' % (x, TMP + 4))
+        if t == 29 and o == 35: e('lw $at, %s' % b); e('addu $29, $at, $28'); return e.tmp()      # y al recuperarla vuelve a ser dirección de la PSP (arcos eléctricos de Hoven)
         e('%s $%d, %s' % (MEMO[o], t, b))
         if o < 40: e.mata(t)
         return
@@ -940,6 +946,7 @@ def emite0(e, i, n):
             if t == 0: return
             if t in FUERA: e('lv.q C%s0, %s' % (T0, b)); return e('sv.q C%s0, %d($28)' % (T0, VFM + 16 * t))
             return e('lv.q %s, %s' % (q(VC[t]), b))
+        if w == 0xf9240000 and W(a - 4) == 0x21290040: e('cache 0x18, %s' % b)      # huesos: los 64 bytes se escriben enteros (la mitad aquí, el resto en el bucle siguiente); no hace falta leerlos antes de la memoria
         if t in FUERA: e('lv.q C%s0, %d($28)' % (T0, VFM + 16 * t)); return e('sv.q C%s0, %s' % (T0, b))
         return e('sv.q %s, %s' % (q(VC[t]), b))
     if o == 17:
@@ -955,7 +962,10 @@ def emite0(e, i, n):
                     e('mfc1 $at, $f%d' % ft); e('ext $at, $at, 23, 8'); e('bne $at, $0, . + 36'); e('div.s $f%d, $f%d, $f%d' % (fd, fs, ft)); e('mfc1 $at, $f%d' % fd); e('srl $at, $at, 31'); e('sll $at, $at, 8'); e('xori $at, $at, 0x101'); e('sll $at, $at, 23'); e('nor $at, $at, $0'); e('mtc1 $at, $f%d' % fd)      # sin mirar cómo quedó escrito 0/0: el emulador y la consola lo escriben distinto
                     return e.tmp()
                 if f == 1 and fs == ft: return e('mtc1 $0, $f%d' % fd)      # x - x es la forma del juego de poner cero; con basura en x la PSP daría NaN y trababa las animaciones
-                return e('%s.s $f%d, $f%d, $f%d' % (('add', 'sub', 'mul', 'div')[f], fd, fs, ft))
+                e('%s.s $f%d, $f%d, $f%d' % (('add', 'sub', 'mul', 'div')[f], fd, fs, ft))
+                if w == 0x46030842 and W(a + 4) in (0xA30A0052, 0xAF050068):      # avance de la animación (MobyProc): da vueltas hasta que la fracción baje de 1; con NaN, infinito o un número enorme no salía nunca (Flota de Drek)
+                    e('mfc1 $at, $f1'); e('ext $at, $at, 23, 8'); e('sltiu $at, $at, 0x87'); e('bne $at, $0, . + 16'); e('nop'); e('mtc1 $0, $f1'); e('sw $24, %d($28)' % ANIM); e.tmp()
+                return
             if f == 4: e('abs.s $f%d, $f%d' % (fd, ft)); return e('sqrt.s $f%d, $f%d' % (fd, fd))
             if f in (5, 6, 7): return e('%s.s $f%d, $f%d' % (('abs', 'mov', 'neg')[f - 5], fd, fs))
             if f == 36: return e('trunc.w.s $f%d, $f%d' % (fd, fs))

@@ -25,7 +25,7 @@ OTROS = {'lh', 'lb', 'lbu', 'lhu', 'lwl', 'lwr', 'sb', 'sh', 'swl', 'swr'}
 COND = {'beq', 'bne', 'blez', 'bgtz', 'bltz', 'bgez', 'bc1f', 'bc1t', 'beqz', 'bnez'}; LIK = {'bnel', 'beql', 'bc1tl', 'bc1fl', 'bltzl', 'bgtzl', 'bgezl', 'blezl', 'beqzl', 'bnezl'}
 SALTO = COND | LIK | {'j', 'jal', 'jr', 'jalr'}
 FP = re.compile(r'^(v\w*\.\w|mtv|mfv|lv\.[sq]|sv\.[sq]|\w+\.[sw]|c\.\w+\.s|cvt\.s\.w|trunc\.w\.s|mtc1|mfc1|lwc1|swc1)$')
-OTRAS_OK = {'nop', 'mult', 'multu', 'div', 'divu', 'madd', 'mtlo', 'mthi', 'sw', 'sh', 'sb', 'swl', 'swr', '.word'}
+OTRAS_OK = {'nop', 'mult', 'multu', 'div', 'divu', 'madd', 'mtlo', 'mthi', 'sw', 'sh', 'sb', 'swl', 'swr', '.word', 'cache'}
 class In:
     __slots__ = 'op a u d mr mw t'.split()
     def __init__(x, t):
@@ -122,9 +122,10 @@ class Prog:
                 if p[:2] in ('L_', 'F_') and p[-1] == ':': f = fd(p[:-1])
             g.fu.append(f)
         # rutinas a mano que guardan `ra` en otro registro y vuelven con él
+        # (los saltos por tabla usan siempre $25: un número de los datos que coincide con una etiqueta no hace tabla)
         gra = {(f, x.a[0]) for b, f in zip(g.B, g.fu) for x in b['c'] + [b['h'] or NOP] if len(x.a) > 1 and x.a[1] == '$31' and (x.op == 'move' or x.op == 'addiu' and x.a[2] == '0')}
         for i, (b, f) in enumerate(zip(g.B, g.fu)):
-            b['ret'] = bool(b['s'] and b['s'].op == 'jr' and (b['s'].a[0] == '$31' or not g.tf.get(f) and (f, b['s'].a[0]) in gra))
+            b['ret'] = bool(b['s'] and b['s'].op == 'jr' and (b['s'].a[0] == '$31' or (b['s'].a[0] != '$25' or not g.tf.get(f)) and (f, b['s'].a[0]) in gra))
             if b['s'] and b['s'].op == 'jr' and not b['ret'] and not g.tf.get(f): print('vuelta desconocida', '%x' % (f or 0), b['s'].t)
         g.punt = {g.et[e] for e in g.tab if e in g.et and 'F_' + e[2:] in g.et}
     def lineas(g):
@@ -416,7 +417,20 @@ def fijas(g, base):
         if b['s']: b['h'] = c.pop()
         b['c'] = c
     return q
-def salida(g, f, cola): open(f, 'w', newline='\n').write('\n'.join(list(g.lineas()) + cola) + '\n')
+def redondea(L):
+    """La PS2 redondea a 16 la dirección de lq, sq, lqc2 y sqc2. Lo hace psp/caja al fallar el acceso, menos en el hueco de un salto: ahí se redondea antes."""
+    o = []; n = 0
+    for x in L:
+        m = re.match(r'\s*[ls]v\.q\s+\w+,\s*(-?\w+)\((\$\d+)\)', x)
+        if m and m[2] not in ('$28', '$29') and o and re.match(r'\s*(b|j)[a-z0-9]*\s', o[-1]) and not re.match(r'\s*break', o[-1]):
+            y = '\tins %s, $0, 0, 4' % m[2]; assert not re.search(re.escape(m[2]) + r'\b', o[-1]) and int(m[1], 0) % 16 == 0, (o[-1], x)
+            if len(o) < 2 or o[-2] != y: o.insert(-1, y); n += 1
+        o.append(x)
+    return o, n
+LQ = re.compile(r'(\tlv\.q (\w+), (-?\d+\(\$\d+\))\n\tsv\.q \2, (-?\d+\(\$28\))\n)\tlw (\$\d+), \3\n(\tsw \5, \4\n)?')
+def palabra(L):      # lq: la palabra baja sale de la copia, porque con la dirección sin redondear sería otra
+    t, n = LQ.subn(lambda m: m[1] + '\tlw %s, %s\n' % (m[5], m[4]), '\n'.join(L) + '\n'); return t.split('\n')[:-1], n
+def salida(g, f, cola): L, n = palabra(list(g.lineas())); print('lq', n); L, n = redondea(L); print('redondeos en huecos', n); open(f, 'w', newline='\n').write('\n'.join(L + cola) + '\n')
 if __name__ == '__main__':
     P, tab = lee(sys.argv[1]); k = next(i for i, (a, x) in enumerate(P) if a == 'd' and x.strip().startswith('.data')); cola = [x for a, x in P[k:]]; P = P[:k]
     ni = sum(a == 'i' for a, x in P); g = Prog(P, tab); tot = Counter(); PARTES = sys.argv[3] if len(sys.argv) > 3 else 'icmrh'

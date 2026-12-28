@@ -4,7 +4,7 @@
 static int mc_op, mc_res, mc_fd[4] = { -1, -1, -1, -1 };
 static const char *mc_ruta(const char *n)      /* "BESCES-.../archivo" -> tarjeta/archivo; los nombres largos caben en la Memory Stick */
 {
-    static char z[320]; if (*n == '/') n++; const char *b = strchr(n, '/'); snprintf(z, sizeof z, "%s../tarjeta%s%s", dir, b ? "/" : "", b ? b + 1 : ""); return z;
+    static char z[320]; if (*n == '/') n++; const char *b = strchr(n, '/'); snprintf(z, sizeof z, "%s../tarjeta%s%s", reg_dir, b ? "/" : "", b ? b + 1 : ""); return z;
 }
 static u32 mc_fin(int rr)
 {
@@ -22,12 +22,12 @@ u32 sust_00124068(u32 pto, u32 ran, u32 tipo, u32 libre, u32 forma)
 }
 u32 sust_001241f0(u32 pto, u32 ran, u32 nombre, u32 modo, u32 n, u32 tab)
 {
-    char *ast = strchr((char *)ram + nombre, '*'); char z[320]; snprintf(z, sizeof z, "%s../tarjeta", dir); SceUID dd = sceIoDopen(z); if (dd < 0) return mc_fin(-4); int hay = 0; if (!ast) { sceIoDclose(dd); return mc_fin(1); }
+    char *ast = strchr((char *)ram + nombre, '*'); char z[320]; snprintf(z, sizeof z, "%s../tarjeta", reg_dir); SceUID dd = sceIoDopen(z); if (dd < 0) return mc_fin(-4); int hay = 0; if (!ast) { sceIoDclose(dd); return mc_fin(1); }
     static SceIoDirent ent; for (int i = 0; i < 2 && hay < (int)n; i++, hay++) if (tab) { u8 *qq = ram + tab + hay * 64; memset(qq, 0, 64); *(u16 *)(qq + 20) = 0x8427; strcpy((char *)qq + 32, i ? ".." : "."); }
     while (hay < (int)n && (memset(&ent, 0, sizeof ent), sceIoDread(dd, &ent) > 0)) { if (ent.d_name[0] == '.' || FIO_S_ISDIR(ent.d_stat.st_mode)) continue; if (tab) { u8 *qq = ram + tab + hay * 64; memset(qq, 0, 64); *(u32 *)(qq + 16) = ent.d_stat.st_size; *(u16 *)(qq + 20) = 0x8417; strncpy((char *)qq + 32, ent.d_name, 31); if (strlen(ent.d_name) <= 12) for (char *w = (char *)qq + 32; *w; w++) if (*w >= 'A' && *w <= 'Z') *w += 32;      /* los nombres cortos vuelven en mayúsculas */ } hay++; }
     sceIoDclose(dd); return mc_fin(hay);
 }
-u32 sust_001239d8(u32 pto, u32 ran, u32 n) { char z[320]; snprintf(z, sizeof z, "%s../tarjeta", dir); int rr = sceIoMkdir(z, 0777); return mc_fin(rr == (int)0x80010011 ? -4 : rr < 0 ? -5 : 0); }
+u32 sust_001239d8(u32 pto, u32 ran, u32 n) { char z[320]; snprintf(z, sizeof z, "%s../tarjeta", reg_dir); int rr = sceIoMkdir(z, 0777); return mc_fin(rr == (int)0x80010011 ? -4 : rr < 0 ? -5 : 0); }
 u32 sust_001238b0(u32 pto, u32 ran, u32 n, u32 modo)
 {
     int k = 0; while (k < 4 && mc_fd[k] >= 0) k++; if (k == 4) return mc_fin(-7); int m = (modo & 3) == 1 ? PSP_O_RDONLY : (modo & 3) == 2 ? PSP_O_WRONLY : PSP_O_RDWR; if (modo & 0x200) m |= PSP_O_CREAT;

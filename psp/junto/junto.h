@@ -12,12 +12,22 @@
 void reg_vacia(void);
 void log_inicia(const char *dir); int log_carga(const char *estado); void log_mando(float x, float y, float rx, float ry, u32 botones, int primero);
 void log_prueba(int i); u32 log_cuadro(void); int log_salio(void); void log_estado(const char *n, int f); void log_caza(float *x, float *y, u32 *b); void log_reini(void); void log_perfil(void); void log_lugar(int paso); const float *log_heroe(void); void log_anota(const char *fmt, ...); extern u8 *const log_ram;
+#ifdef RECORRE      /* recorrido de prueba: los datos se leen de una carpeta y se escribe en otra */
+extern char reg_dir[200]; void rec_sale(const char *por);
+#else
+#define reg_dir dir
+#endif
 void dib_inicia(const char *dir); int dib_nivel(const char *nombre); void dib_texturas(int si); void dib_cielo(int tarde); void dib_orden(int si); void dib_repara(int forzar); void dib_color(int bits); void dib_texto(int k, const char *t); void dib_arma(int k); void dib_manda(int k); void dib_espera(void); void dib_muestra(int k); void dib_foto(const char *nombre, int k);
 #define MAXC 200
 typedef struct { float p[4][3], uv[4][2]; u32 c[4]; u8 tex, mez, fijo, cero; } Cuadro; extern Cuadro log_cuadros[MAXC];
 /* tiras de triángulos con textura que piden los efectos (vidrios, bola de nanotec, propulsores, misiles) */
+#if NIVEL == 8 || NIVEL == 11      /* fuego y capas de Batalia, capas de Pokitaru */
+#define MAXTI 140
+#define MAXTV (NIVEL == 11 ? 9600 : 6400)
+#else
 #define MAXTI 48
 #define MAXTV 2600
+#endif
 typedef struct { float u, v; u32 c; float x, y, z; } VTira; typedef struct { short ini, n; u8 tex, mez, fijo, cero; } Tira; extern VTira log_tv[MAXTV]; extern Tira log_ti[MAXTI]; extern int log_nti, log_ntv, log_ti_falta;
  extern int log_ncuadros; void log_efectos(void); void log_mano(int paso); int log_bombas(void); u32 log_tiempo(void); void log_pierde(void); void log_solo(int lx, int ly, u32 botones);
 extern u8 *const log_ram; extern int log_video, log_viaje;      /* pedidos del juego: ver un video, subir a la nave */
