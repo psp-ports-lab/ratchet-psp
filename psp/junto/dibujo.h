@@ -431,6 +431,22 @@ void dib_arma(int k)
 }
 #ifdef MENU
 #include "gs.h"
+/* La escena del título: sin efectos ni marcador. `logo` (32 bits) y `letra` (8 bits con su paleta) son de 256 x 128; las medidas son las del juego, sobre 512 x 448. */
+static void cartel_titulo(const void *im, const void *pal, float x, float y, float w, float h, int al)
+{
+    if (al <= 0) return; if (al > 255) al = 255; typedef struct { float u, v; u32 c; float x, y, z; } P; if (pal) { sceGuClutMode(GU_PSM_8888, 0, 255, 0); sceGuClutLoad(32, pal); } sceGuTexMode(pal ? GU_PSM_T8 : GU_PSM_8888, 0, 0, 0); sceGuTexImage(0, 256, 128, 256, im);
+    const float a = 480 / 512.f, b = 272 / 448.f; P *q = sceGuGetMemory(2 * sizeof *q); q[0] = (P){ 0, 0, (u32)al << 24 | 0xFFFFFF, x * a, y * b, 0 }; q[1] = (P){ 256, 128, (u32)al << 24 | 0xFFFFFF, (x + w) * a, (y + h) * b, 0 }; sceGuDrawArray(GU_SPRITES, GU_TEXTURE_32BITF | GU_COLOR_8888 | GU_VERTEX_32BITF | GU_TRANSFORM_2D, 2, 0, q);
+}
+void dib_arma_titulo(int k, int actores, const void *logo, int al, const void *letra, const void *pal, int al2, int negro)
+{
+    static float ab; float v = *RF(0x16cbf0); if (v != ab) abertura(ab = v); const float *m = RF(0x1670d0); memcpy(ojo, RF(0x166ec0), 12); for (int i = 0; i < 3; i++) { fx[i] = m[i]; fr[i] = -m[4 + i]; fu[i] = m[8 + i]; } ejes();
+    sceGuStart(GU_SEND, lista[k]); sceGuDrawBufferList(psm, (void *)PANT[k], ANCHO); pon_nitidez(); escena_ordenada(); if (actores) moviles();
+    sceGuDisable(GU_FOG); sceGuDisable(GU_LIGHTING); sceGuDisable(GU_DEPTH_TEST); sceGuDisable(GU_CULL_FACE); sceGuDisable(GU_CLIP_PLANES); sceGuDisable(GU_ALPHA_TEST); sceGuDisable(GU_FRAGMENT_2X); sceGuEnable(GU_BLEND); sceGuBlendFunc(GU_ADD, GU_SRC_ALPHA, GU_ONE_MINUS_SRC_ALPHA, 0, 0);
+    sceGuEnable(GU_TEXTURE_2D); sceGuTexFunc(GU_TFX_MODULATE, GU_TCC_RGBA); sceGuTexFilter(GU_LINEAR, GU_LINEAR); sceGuTexWrap(GU_CLAMP, GU_CLAMP); sceGuTexScale(1, 1); sceGuTexOffset(0, 0);
+    cartel_titulo(logo, 0, 236, 16, 256, 128, al); cartel_titulo(letra, pal, 160, 368, 192, 96, al2);
+    if (negro > 0) { typedef struct { u32 c; float x, y, z; } P; P *q = sceGuGetMemory(2 * sizeof *q); q[0] = (P){ (u32)(negro > 255 ? 255 : negro) << 24, 0, 0, 0 }; q[1] = (P){ q[0].c, 480, 272, 0 }; sceGuDisable(GU_TEXTURE_2D); sceGuDrawArray(GU_SPRITES, GU_COLOR_8888 | GU_VERTEX_32BITF | GU_TRANSFORM_2D, 2, 0, q); }
+    gs_deja(); sceGuFinish(); sceKernelDcacheWritebackAll();
+}
 #endif
 #ifdef EXPLORA
 void dib_camara(const float *p, float yaw, float pitch) { camara(p, yaw, pitch); }

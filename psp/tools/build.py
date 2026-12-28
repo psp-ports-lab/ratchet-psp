@@ -194,6 +194,17 @@ def boot(b: Build, elf: bytes, iso):
     b.together(*[lambda n=n: one(n) for n in LEVELS])
 
 
+def title(b: Build, iso):
+    """The 3D scene of the title screen, and its sound: the game plays five effects of a bank of its own, mixed here once."""
+    exe = b.tree / 'work' / ('title_sound' + ('.exe' if os.name == 'nt' else ''))
+    def scene(): b.tool('title scene', 'convierte', iso, 99, 'out/nivel0/titulo3d.bin', 'work/game.elf', 3)
+    def sound():
+        b.tool('title bank', 'sonido', iso, 99, 'work/sonido99.bin')
+        b.run('title sound program', *host_compiler(), '-O1', '-w', '-fno-strict-aliasing', *(['-fno-sanitize=all'] if 'ziglang' in host_compiler() else []), '-DSND_HOST', '-o', exe, 'psp/sonido/titulo_pc.c', 'psp/sonido/snd989.c', 'psp/sonido/snd_spu.c', '-lm')
+        b.run('title sound', exe, 'work/sonido99.bin', 'work/game.elf', 'out/titulo.pcm')
+    b.together(scene, sound)
+
+
 def heat(b: Build, n):
     """calor.bin and uso.bin: how much each texture is read per frame, measured beforehand and matched by content."""
     w = b.tree / 'work'; m = (w / f'nivel{n}.bin').read_bytes(); h = struct.unpack_from('<4s21I', m); k = (w / f'calor{n}.bin').read_bytes(); known = {k[i:i + 8]: k[i + 8:i + 16] for i in range(0, len(k), 16)}; o = b''; missing = 0
@@ -264,7 +275,7 @@ def main():
     out = tree / 'out'; w = tree / 'work'
     for n in LEVELS: shutil.copyfile(w / f'textos{n}.bin', out / f'nivel{n}/textos.bin'); shutil.copyfile(w / f'carga{n}.bin', out / f'nivel{n}/carga.bin'); shutil.copyfile(out / 'marcador.bin', out / f'nivel{n}/marcador.bin'); shutil.copyfile(w / f'n{n}.alijo', out / f'nivel{n}/alijo.bin')
     for f in (*(f'inicio{l}.bin' for l in (0, 2, 3, 4, 5)), 'nombres.bin', 'musica.pcm', 'fondo.png'): shutil.copyfile(w / f, out / f)
-    b.tool('title screen', 'titulo', 'out')
+    b.tool('title screen', 'titulo', 'out'); title(b, iso)
     if not a.no_videos:
         say('    films')
         b.together(*[lambda n=n: b.tool(f'film {n}', 'videos', iso, 'out/videos', n) for n in VIDEOS], *[lambda n=n: b.tool(f'film voices {n}', 'videos', iso, 'out/videos', n, DOBLAJES='1') for n in DUBBED])

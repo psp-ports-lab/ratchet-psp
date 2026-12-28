@@ -23,8 +23,11 @@ VE = 0xFFFF            # siempre visible
 t0 = time.time()
 iso, n, sal = Path(sys.argv[1]), int(sys.argv[2]), Path(sys.argv[3])
 with Disc(iso) as d:
-    info = d.survey()['levels'][n]; lv = load_level(d, info); _q = info['ranges']['data']; _q = d.sectors(_q['lba'], _q['sectors'])
-    _o, _s = unpack('<ii', _q, SECTION_NAMES.index('gs_ram') * 8); METAL = metal.texturas(lv, decoded(_q[_o:_o + _s])); del _q
+    TIT = n == 99      # la escena del título: `todas` es el ejecutable del disco y se escribe también vuelo.bin, con lo que se mueve
+    if TIT:
+        import titulo3d; lv = titulo3d.carga(d, d.survey(), Path(sys.argv[4]).read_bytes()); METAL = metal.texturas(lv, lv.stored['gs_ram']); sal.with_name('vuelo.bin').write_bytes(titulo3d.actores(lv))
+    else: info = d.survey()['levels'][n]; lv = load_level(d, info); _q = info['ranges']['data']; _q = d.sectors(_q['lba'], _q['sectors'])
+    if not TIT: _o, _s = unpack('<ii', _q, SECTION_NAMES.index('gs_ram') * 8); METAL = metal.texturas(lv, decoded(_q[_o:_o + _s])); del _q
 
 # ---------------------------------------------------------------- blob
 blob = bytearray(256)
@@ -181,8 +184,8 @@ def largo(mat): return max(math.sqrt(sum(mat[c * 4 + k] ** 2 for k in range(3)))
 # ---------------------------------------------------------------- visibilidad
 filas = lv.stored['occlusion']; nf = unpack('<3I', filas)
 F = list(struct.iter_unpack('<2I', filas[16:16 + 8 * sum(nf)]))
-oc_t = [a for a, _ in F[:nf[0]]]; oc_tie = {b & 0xFFFF: a for a, b in F[nf[0]:nf[0] + nf[1]]}; oc_m = {b: a for a, b in F[nf[0] + nf[1]:]}
-rejilla = lv.block(unpack('<I', lv.index, 0x0c)[0]); g_o = pon(rejilla, 64)
+oc_t = [a for a, _ in F[:nf[0]]] or [VE] * 9999; oc_tie = {b & 0xFFFF: a for a, b in F[nf[0]:nf[0] + nf[1]]}; oc_m = {b: a for a, b in F[nf[0] + nf[1]:]}
+rejilla = bytes(16) if TIT else lv.block(unpack('<I', lv.index, 0x0c)[0]); g_o = pon(rejilla, 64)
 def celda(x, y, z):
     x, y, z = int(x / 4), int(y / 4), int(z / 4); H = lambda o: struct.unpack_from('<H', rejilla, o)[0]; r = 4
     for v in (z, y):
@@ -210,13 +213,16 @@ if os.path.exists(_r):
     from direcciones import Mapa
     _t = os.path.join(os.path.dirname(_r), '..', 'ref', 'openrac', 'config', 'overlays', 'functions.tsv'); ram = open(_r, 'rb').read()
     _m = (lambda a: (a,)) if n == 0 else Mapa(_t, os.path.join(os.path.dirname(_r), 'ram0.bin'), _r, n); luzp, = struct.unpack_from('<I', ram, _m(0x160560)[0]); LZ = luz_.Luz(ram, lambda a: _m(a)[0])
+if TIT: LZ = titulo3d.Luz(lv, ties)
 # Memoria (KB) para copias de objetos con luz propia. La PSP-2000 deja 14567 KB para el dibujo y el emulador unos 19700: lo que no baja a 3072 está
 # medido para que cada planeta use cerca de 13800. MALLAS: las que admite el programa.
 LUZ_KB = {1: 2039, 2: 552, 3: 414, 4: 2121, 5: 1012, 6: 445, 8: 1262, 9: 416, 11: 1527, 12: 2284, 13: 2714, 14: 1788, 15: 1342, 16: 2267, 18: 2368}.get(n, 3072); MALLAS = 6100
 A, B = terrain.terrain(b, 0), terrain.terrain(b, 2)
 if LZ and (LZ.nt != nc): print('*** luz: el terreno de la memoria no coincide', LZ.nt, nc); LZ = None
 for i, (a, z) in enumerate(zip(A, B)):
-    e = [v / 1024 for v in struct.unpack_from('<4f', b, tt + i * 64)]; c = [round(v) for v in e[:3]]
+    e = [v / 1024 for v in struct.unpack_from('<4f', b, tt + i * 64)]
+    if TIT and not titulo3d.ve(lv, e): continue
+    c = [round(v) for v in e[:3]]
     L = LZ.terreno(i) if LZ else None; col = lambda m: [L[q] for q in m.indice] if LZ else None
     ma = malla(a, 0, lambda k: lv.texture(*k), c, colores=col(a)); mz = malla(z, 0, lambda k: lv.texture(*k), c, a, col(z))
     ea, ez = mallas[ma][5], mallas[mz][5]; assert ea > 0
@@ -236,7 +242,9 @@ for en in lv.table(0x20, 32):
     if LZ:
         for m in ms: m.indice.append(0)
     tc[cid] = (ms, struct.unpack_from('<3f', dat, 16), struct.unpack_from('<4f', dat, 0x30), *struct.unpack_from('<f', dat, 0x40))
-TI = ties.tie_instances(lv.gameplay, tc); de_clase = defaultdict(list); copia = {}
+TI = ties.tie_instances(lv.gameplay, tc)
+if TIT: LZ.nm = len(TI := [t for t in TI if titulo3d.ve(lv, esfera(t['matrix'], *tc[t['class_id']][2:4], 0)[0])])
+de_clase = defaultdict(list); copia = {}
 for t in TI: de_clase[t['class_id']].append(t)
 def malla_tie(ms, L): return [malla(m, 0, lambda k: lv.texture(*k), luz_de=ms[0] if m is not ms[0] else None, colores=[L[q] for q in m.indice] if L is not None else None) for m in ms]
 if LZ:      # un modelo repetido tiene otra luz en cada lugar: los objetos con luz parecida comparten copia
@@ -280,6 +288,9 @@ for t in shrubs.shrub_instances(lv.gameplay, sc):
     i, bs, plano, sc_ = sc[t['class_id']]; M = t['matrix']; c = [min(255, v * 2) for v in t['colour']]
     if luzp:
         w = lado[t['class_id']]; q = luzp + t['index'] * 0x60; c = [min(255, round(2 * sum(w[j] * ram[q + j * 4 + k] for j in range(24)) / max(1, sum(w)))) for k in range(3)]
+    if TIT:
+        if not titulo3d.ve(lv, esfera(M, bs, sc_, 0)[0]): continue
+        w = np.array(lado[t['class_id']], 'f4'); c = [min(255, round(v * 255)) for v in (LZ.planta(t, info_c[t['class_id']][0]) * w[:, None]).sum(0) / max(1, w.sum())]
     dist = t['draw_distance']; col = c[0] | c[1] << 8 | c[2] << 16 | 0xFF << 24
     if plano and plano < 255 and dist > plano:      # desde `plano` metros se ve un cartel; la planta se desvanece en los 8 metros siguientes
         cid = t['class_id']
@@ -293,8 +304,8 @@ print('carteles', len(nue), 'desde malla %d y textura %d' % (nue[0][0], nue[0][1
 def quatmat(q):
     x, y, z, w = q
     return [1-2*(y*y+z*z), 2*(x*y+z*w), 2*(x*z-y*w), 2*(x*y-z*w), 1-2*(x*x+z*z), 2*(y*z+x*w), 2*(x*z+y*w), 2*(y*z-x*w), 1-2*(x*x+y*y)]
-clases, cid2 = [], {}
-usadas = {m['class_id'] for m in mobys.moby_instances(lv.gameplay)} | {0}
+clases, cid2 = [], {}; _mi = [] if TIT else mobys.moby_instances(lv.gameplay)
+usadas = {m['class_id'] for m in _mi} | {0}
 if len(sys.argv) > 4: usadas = {unpack('<ii', en)[1] for en in lv.table(0x18, 32)}      # todas: el juego crea otras al jugar
 nombres = mobys.moby_class_names()
 armas = {c: o for o, c, _, _ in (unpack('<4i', e) for e in lv.table(0x80, 16))}      # lo que Ratchet lleva en la mano: va comprimido y aparte
@@ -327,7 +338,7 @@ def aplastados(d):      # el Piromático y otra clase tienen huesos aplastados, 
 falla = []
 # La nave de Ratchet va en un archivo aparte (tres naves: Veldin a Umbris la verde, desde Batalia la roja, desde Oltanis la morada). Se ponen las que puede traer a este planeta.
 naves = {}
-if n and len(sys.argv) > 4:
+if n and not TIT and len(sys.argv) > 4:
     from level import Texture
     with open(sys.argv[1], 'rb') as q:
         q.seek(1500 * 2048 + 0x12c8 + 8); T = unpack('<6i', q.read(24))
@@ -340,7 +351,7 @@ for en in list(lv.table(0x18, 32)) + [struct.pack('<ii', 0, c) + bytes(8) + byte
     if (not s and cid not in armas and not nave) or (cid not in usadas and not nave): continue
     if nave and cid in cid2: continue
     if nave and not en[16]: continue
-    dat = nave[0] if nave else lv.block(s) if s else wad(lv.block(armas[cid])); sec = moby_class.ratchet_sequences(lv) if cid == 0 else tendero() if cid == 12 else None
+    dat = nave[0] if nave else lv.block(s) if s else wad(lv.block(armas[cid])); sec = titulo3d.secuencia(lv, cid) if TIT else moby_class.ratchet_sequences(lv) if cid == 0 else tendero() if cid == 12 else None
     moby_anim.decompose = descompone if cid in (168, 176) else descompone.__defaults__[0]
     if cid in (168, 176): dat = aplastados(dat)
     _de[:] = 0, dat[10]
@@ -363,12 +374,12 @@ for en in list(lv.table(0x18, 32)) + [struct.pack('<ii', 0, c) + bytes(8) + byte
     esc = mallas[ids[0]][5]; nj = nk = o_j = o_k = 0
     if piel:
         J = mc.skeleton.joints; nj = len(J)
-        an = max(mc.skeleton.animations, key=lambda a: (min(len(a.times), 24), len(a.tracks))); nk = min(len(an.times), 32)
+        an = max(mc.skeleton.animations, key=lambda a: (min(len(a.times), 24), len(a.tracks)), default=None); nk = min(len(an.times), 32) if an and not TIT else 0
         o_j = pon(b''.join(struct.pack('<i3f12f', -1 if j.parent is None else j.parent, *j.scale, *(j.inverse_bind[c * 4 + k] * (esc if c < 3 else 1) for c in range(4) for k in range(3))) for j in J), 16)
         o_k = pon(b''.join(struct.pack('<4f3ff', *an.tracks.get((i, 'rotation'), [j.rotation] * nk)[k], *an.tracks.get((i, 'translation'), [j.translation] * nk)[k], 0) for k in range(nk) for i, j in enumerate(J)), 16)
     bs = struct.unpack_from('<4f', dat, 0x30)
     cid2[cid] = len(clases); clases.append((cid, ids, dat[14] if dat[5] else 255, mc.scale, esc, nj, nk, o_j, o_k, [v / 1024 for v in bs], i_metal))
-for m in mobys.moby_instances(lv.gameplay):
+for m in _mi:
     if m['class_id'] not in cid2 or m['class_id'] == 0: continue
     k = cid2[m['class_id']]; cid, ids, corte, ces, esc, nj, nk, oj, ok, bs, _ = clases[k]; M = m['matrix']
     M = [v * ces if i < 12 else v for i, v in enumerate(M)]; L = largo(M)
@@ -381,9 +392,9 @@ sk = sky.sky(lv.block(unpack("<I", lv.index, 0x10)[0]))
 cielo = [malla(m, 2, lambda k: sk.textures[k[1]]) for m in sk.shells if m.triangles]
 
 # ---------------------------------------------------------------- estaciones: donde el juego dice que puede haber cámara
-pts = [m['matrix'][12:15] for m in mobys.moby_instances(lv.gameplay)]; est = []
-cand = [(x, y, z + 2.5) for x, y, z in pts if celda(x, y, z + 2.5)]
-ini = next((m['matrix'][12:15] for m in mobys.moby_instances(lv.gameplay) if m['class_id'] == 0), cand[0])
+pts = [m['matrix'][12:15] for m in _mi]; est = []
+cand = [tuple(lv.ojo)] if TIT else [(x, y, z + 2.5) for x, y, z in pts if celda(x, y, z + 2.5)]
+ini = next((m['matrix'][12:15] for m in _mi if m['class_id'] == 0), cand[0])
 act = min(cand, key=lambda p: math.dist(p, ini)); est.append(act)
 while len(est) < 24 and cand:   # la más lejana a las ya elegidas: cubre todo el nivel
     p = max(cand, key=lambda q: min(math.dist(q, e) for e in est))

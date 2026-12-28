@@ -53,18 +53,28 @@ static int ts_hilo(SceSize n_, void *a_)
         malas = 0; for (int x = 0; x < (int)c.son && !ts_fin;) { int m = c.son - x; if (m > CR * 4 - n) m = CR * 4 - n; memcpy(b[k] + n, so + x, m); x += m; n += m; if (n == CR * 4) { sceAudioOutputPannedBlocking(ca, 0x8000, 0x8000, b[k]); k ^= 1; n = 0; } } }
     if (ca >= 0) { while (sceAudioGetChannelRestLen(ca) > 0) sceKernelDelayThread(2000); sceAudioChRelease(ca); } if (f >= 0) sceIoClose(f); return 0;
 }
+/* Lo mismo con la escena 3D: el sonido sale de titulo.pcm, sin comprimir: dura lo mismo que una vuelta de la escena */
+static int ts_crudo(SceSize n_, void *a_)
+{
+    static u8 b[2][CR * 4] __attribute__((aligned(64))); SceUID f = sceIoOpen(ts_r, PSP_O_RDONLY, 0); if (f < 0) return 0; int ca = sceAudioChReserve(PSP_AUDIO_NEXT_CHANNEL, CR, PSP_AUDIO_FORMAT_STEREO), k = 0, malas = 0;
+    while (ca >= 0 && !ts_fin && malas < 5) { int l = sceIoRead(f, b[k], CR * 4); if (l != CR * 4) { malas++; if (l < 0) { sceIoClose(f); sceKernelDelayThread(200000); f = sceIoOpen(ts_r, PSP_O_RDONLY, 0); } else sceIoLseek32(f, 0, PSP_SEEK_SET); continue; } malas = 0; sceAudioOutputPannedBlocking(ca, 0x8000, 0x8000, b[k]); k ^= 1; }
+    if (ca >= 0) { while (sceAudioGetChannelRestLen(ca) > 0) sceKernelDelayThread(2000); sceAudioChRelease(ca); } if (f >= 0) sceIoClose(f); return 0;
+}
+static void titulo_musica(void) { if (ts_h >= 0) return; strcpy(ts_r, ruta_de("titulo.pcm", 0)); ts_fin = 0; ts_h = sceKernelCreateThread("titulo", ts_crudo, 0x14, 0x2000, PSP_THREAD_ATTR_USER, 0); if (ts_h >= 0) sceKernelStartThread(ts_h, 0, 0); }
 static void titulo_calla(void) { if (ts_h < 0) return; ts_fin = 1; sceKernelWaitThreadEnd(ts_h, 0); sceKernelDeleteThread(ts_h); ts_h = -1; }
 static void titulo_suena(const char *r) { if (!cine_sigue) return; strcpy(ts_r, r); ts_fin = 0; ts_h = sceKernelCreateThread("titulo", ts_hilo, 0x14, 0x2000, PSP_THREAD_ATTR_USER, 0); if (ts_h >= 0) sceKernelStartThread(ts_h, 0, 0); apunta("sigue el sonido del titulo"); }
 static void sale(int accion, int a) { titulo_calla(); sale_de(accion, a, NIVEL); }
+#include "titulo3d.h"
 /* Pantalla de título: la escena original grabada en cada idioma (v90 a v95) y, cada 25 segundos, uno de los tres avances. Sale al pulsar Start. */
 static void titulo(void)
 {
+    if (vuelo) { titulo_vivo(); return; }      /* sin titulo3d.bin queda la grabación, como antes */
     titulo_calla(); static int t; for (;;) { char r[256]; strcpy(r, ruta_de("videos/v%02d.vid", 90 + log_idioma())); u32 tam; dib_espera(); u8 *m = dib_presta(&tam); snd_calla(); snd_pausa(1); cine_idioma = 4; cine_foto = (u16 *)1; int x = cine(r, m, tam); snd_pausa(0);
         if (cine_foto) { dib_pon(cine_foto); cine_foto = 0; } if (x != 1) { titulo_suena(r); break; } strcpy(r, ruta_de("videos/v%02d.vid", 85 + t)); t = (t + 1) % 3; snd_pausa(1); cine_idioma = log_idioma(); cine(r, m, tam); snd_pausa(0); }
 }
 static void ve_video(int n)
 {
-    char r[256]; strcpy(r, ruta_de("videos/v%02d.vid", n)); u32 tam; dib_espera(); u8 *m = dib_presta(&tam); snd_calla(); snd_pausa(1); apunta("video %d", n); cine_idioma = log_idioma(); cine(r, m, tam); snd_pausa(0);
+    char r[256]; strcpy(r, ruta_de("videos/v%02d.vid", n)); u32 tam; dib_espera(); u8 *m = dib_presta(&tam); snd_calla(); snd_pausa(1); apunta("video %d", n); cine_idioma = log_idioma(); cine(r, m, tam); snd_pausa(0); dib_repara(1);      /* el video usa la memoria donde están las texturas copiadas */
 }
 /* Vista del planeta mientras carga. Primero en video; cuando el dibujo ocupa esa memoria, pasa a la segunda lista, que no se usa hasta la segunda imagen. */
 static void pinta_carga(u8 *v)

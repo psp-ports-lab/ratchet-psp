@@ -368,6 +368,9 @@ int main(int c, char **v)
     dib_hud_memoria();
 #endif
 #endif
+#ifdef MENU
+    if (en_titulo && vuelo_lee()) niv = "titulo3d.bin";
+#endif
     if (!dib_nivel(niv)) { pspDebugScreenPrintf("Falta %s\n", niv); sceKernelSleepThread(); } apunta("modelos listos");
 #define PRUEBA(var, e, a) (log_carga(e) ? mide(var, e, a) : 999)
 #ifdef MIDE        /* compara las mejoras una por una */

@@ -8,8 +8,11 @@ from level import load_level
 from formats import wad
 VOCES = []      # las voces están en voces.bin (voces.py)
 u = struct.unpack_from; iso = Path(sys.argv[1]); n = int(sys.argv[2])
-with Disc(iso) as d: s = d.survey(); lv = load_level(d, s['levels'][n])
-b = lv.stored['sound_bank']; b = wad(b) if b[:3] == b'WAD' else bytes(b)
+with Disc(iso) as d:
+    s = d.survey()
+    if n == 99: q = next(r for r in s['global_references'] if r['group'] == 'sound_bank'); b = d.sectors(q['lba'], (q['bytes'] + 2047) // 2048)      # el de la pantalla de título
+    else: b = load_level(d, s['levels'][n]).stored['sound_bank']
+b = wad(b) if b[:3] == b'WAD' else bytes(b)
 so, _, do, ds = u('<4I', b, 8); assert b[so:so + 4] == b'SBlk'; ns, ng = u('<HH', b, so + 0x16); t1, t2 = u('<II', b, so + 0x1c)
 f = open(iso, 'rb'); pistas = []
 def pista(l, rep):
@@ -18,7 +21,7 @@ def pista(l, rep):
     while len(x) > 32 and x[-15] & 1: del x[-16:]      # los bloques de cierre los pone el reproductor
     for i in range(1, len(x), 16): x[i] = 0
     pistas.append((l, bytes(x), rep))
-mus = [r['lba'] for r in s['levels'][n]['references'] if r['group'] == 'music']; [pista(l, 0) for l in mus]      # por canción: la entrada y el cuerpo, que se repite; al final, los puentes de una a otra
+mus = [r['lba'] for r in s['levels'][n]['references'] if r['group'] == 'music'] if n < 99 else []; [pista(l, 0) for l in mus]      # por canción: la entrada y el cuerpo, que se repite; al final, los puentes de una a otra
 voz = {r['index']: r['lba'] for r in s['global_references'] if r['group'] == 'help_audio'}
 for i in VOCES:
     if i in voz: pista(voz[i], 0)

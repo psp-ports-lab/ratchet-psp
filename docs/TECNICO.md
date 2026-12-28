@@ -753,12 +753,18 @@ Cada planeta empieza de una copia de la memoria ya cargada. Antes salía de PCSX
 - Probar siempre la llegada con partida y escena (`orden.bin` con acción 4), no solo el planeta suelto: suelto no pide escenas ni muestra textos, y por eso el error pasó.
 - **Windows.** El simulador de arranque se compila con Zig y sale igual byte a byte que con gcc. El compilador de PSP para Windows no trae `systemctrl.h`, `kubridge.h` ni sus librerías: las tres funciones que se usan se declaran a mano y se importan en `logica/kubridge.S`, `inicio/sysctrl.S` y `video/sysctrl.S`. Al sumar una cabecera o librería, correr también el armador de Windows. Medido: armado completo con las herramientas ya bajadas, unos 7 minutos en una PC de 28 hilos.
 - `programa.py N` traduce el código de un planeta. `compila.py` hace lo de los Makefile sin make.
-- **Título.** `titulo.py` arma la pantalla con el dibujo del disco, su música y el «Press Start» de cada idioma. La escena 3D original todavía no se dibuja; con grabaciones propias en una carpeta (`titulo_L.mp4`) la usa en su lugar.
+- **Título.** Escena 3D en vivo, como en la PS2 (`titulo3d.py`, `junto/titulo3d.h`). El disco la trae como un nivel chico aparte (tabla 0x14e8) con las tablas en otro orden; `convierte.py iso 99` la pasa por el mismo convertidor, recortada a lo que ve la cámara, que no se mueve.
+  - `titulo3d.bin` (6,2 MB) va en lugar de `nivel3.bin`. `vuelo.bin` (1,4 MB): 699 poses de cinco actores, ajustes, luces, logo y «Press Start» en cinco idiomas. Los actores se ponen como objetos del juego (`0x160098`) y los dibuja `moviles`; antes del menú se devuelve todo.
+  - Ratchet no trae animación propia en ese archivo: sus huesos se leen con la de la escena (`secuencia`).
+  - Sonido: cinco efectos de un banco propio, en los cuadros de `0x1863B0`. `sonido/titulo_pc.c` los mezcla una vez en la PC (`titulo.pcm`, 28 s, igual que la vuelta de la escena).
+  - Medido en la consola: 29,7 imágenes por segundo, 3,1 ms de CPU por imagen. Novalis con la 0.1.2: media 28,8, bajo 25 el 5 % del tiempo, sin caídas.
+  - Tras un video hay que llamar a `dib_repara(1)`: `cine` borra 1 MB de memoria gráfica donde también hay texturas copiadas.
+  - Sin esos archivos queda el camino anterior: `titulo.py`, con el dibujo del disco o una grabación propia (`titulo_L.mp4`).
 - `check_repo.py` revisa que no entren archivos del juego.
 - Licencia GPL-3.0, por los lectores de OpenRAC.
 
 ## Pendiente
 
 - Medir en la consola el metal y los planetas que no se han jugado. Terminar cada planeta jugando.
-- Escena 3D del título. Reposo. Error 80650051 del video en el segundo procesador.
+- Reposo. Error 80650051 del video en el segundo procesador.
 - Capas de fondo de los planetas 9, 11, 13 y 17; efectos que no entraron en 8 y 11.

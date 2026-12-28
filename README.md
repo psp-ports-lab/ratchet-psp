@@ -99,9 +99,8 @@ Every planet was started in PPSSPP. On the console, only a few planets have been
 ## What is missing
 
 - **Playing it through.** Nobody has checked that every planet can be finished.
-- **Speed.** The goal is 25 FPS or more. Measured on a PSP-2000: Veldin held 25 FPS for 98 % of the time, and Novalis averages about 32.
-  Kerwan, a heavy one, averaged 27 with drops below 25. These are from earlier versions, and the other planets have not been measured.
-- The title screen is a still picture from the disc; the original shows a 3D scene.
+- **Speed.** The goal is 25 FPS or more. Measured on a PSP-2000: Veldin held 25 FPS for 98 % of the time, and Novalis averages about 29.
+  Kerwan, a heavy one, averaged 27 with drops below 25. Veldin and Kerwan are from earlier versions, and the other planets have not been measured.
 - Now and then Ratchet slides on his own for a moment. If it happens to you, please send your logs.
 - Moving lights do not light up the ground, and the far background of planets 9, 11, 13 and 17 is incomplete.
 - Sleep mode has not been tested enough on a console.
@@ -128,6 +127,8 @@ It would not exist without:
 
 - [OpenRAC/rac1-decomp](https://github.com/OpenRAC/rac1-decomp) (GPL-3.0): its disc format readers and address tables, downloaded when you
   build.
+- [OpenRAC](https://github.com/OpenRAC/OpenRAC) (its `extractor`, MIT, Kryštof "Lynder063" Malinda) and ReRAC (ISC, ReRAC contributors): how the
+  3D scene of the title screen is stored and lit. Notice in `psp/tools`.
 - [OpenGOAL](https://github.com/open-goal/jak-project) (ISC): the behaviour of the sound engine. Notice in `psp/sonido`.
 - mcidclan (MIT): the start-up code of the Media Engine. Notice in `psp/sonido/me`.
 
