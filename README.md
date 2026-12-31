@@ -101,7 +101,6 @@ All 19 planets have run on a real PSP-2000 in an automatic tour that visits seve
 - **Playing it through.** Nobody has checked that every planet can be finished.
 - **Speed.** The goal is 25 FPS or more, and every planet averages above that on a PSP-2000. The heaviest are Batalia (26), Kalebo III (27), Gaspar (28), the final Veldin (29) and Quartu (30);
   the others go from 32 to 49. With many enemies or wide views it can still drop below 20 for a while.
-- Now and then Ratchet slides on his own for a moment. If it happens to you, please send your logs.
 - Moving lights do not light up the ground, and the far background of planets 9, 11, 13 and 17 is incomplete.
 - Sleep mode has not been tested enough on a console.
 
@@ -114,7 +113,7 @@ The memory card is the `tarjeta` folder inside `RATCHET`. Copy it somewhere else
 You do not need to be a programmer: play and send your logs. **Issues > New issue** has one form for bugs and another to tell us how fast
 it runs on your PSP. Everything is explained in [CONTRIBUTING.md](CONTRIBUTING.md).
 
-Attach logs only (`inicio.txt`, `junto.txt`, `logica.txt`): the other files in the folder contain parts of the game.
+Attach logs only (`inicio.txt`, `junto.txt`, `logica.txt` and their `_ant` copies): the other files in the folder contain parts of the game.
 
 ## How it is made
 

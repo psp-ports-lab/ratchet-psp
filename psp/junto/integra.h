@@ -37,14 +37,17 @@ static int entra(const char *inicio, int punto)
     gu_espera(); if (!log_carga(inicio)) return 0; if (!integrado || en_titulo) { log_punto_control(1); return 1; }
 #ifdef RECORRE
     int hay = 0;
+#ifdef VUELVE      /* prueba: como si se volviera a un planeta con todo hecho */
+    tabla(1); hay = 1; par.nivel = 1; par.visto[0] = 1; for (int i = 0; i < 0x2800; i++) log_ram[0x14c290 + i] = 255; for (int i = 0; i < 320; i++) log_ram[0x14c150 + i] = 255; log_ram[0x13de60 + NIVEL] = 2; tabla(1);
+#endif
 #else
     int hay = lee_partida(ord.ranura, &par);
 #endif
     if (hay) seg0 = par.segundos, dib_m.muertes = par.muertes;
     if (hay && punto && par.nivel == NIVEL && lee_punto()) { log_vuelve(); if (PC_(par)[0] == 0x3143434d) log_tarjeta_pon(PC_(par) + 1); apunta("sigue la partida %d", ord.ranura); return 1; }
-    if (hay && par.nivel >= 0 && !(NIVEL == 0 && !par.visto[0] && !*(int *)(par.datos + 4))) { tabla(0); if (ord.de != NIVEL) log_ram[0x13de60 + ord.de] = 2; E_(0x13f450 + 0x22a8) = E_(0x15eea0); }
+    int trae = hay && par.nivel >= 0 && !(NIVEL == 0 && !par.visto[0] && !*(int *)(par.datos + 4)); if (trae) { tabla(0); if (ord.de != NIVEL) log_ram[0x13de60 + ord.de] = 2; E_(0x13f450 + 0x22a8) = E_(0x15eea0); }
     if (hay && PC_(par)[0] == 0x3143434d) log_tarjeta_pon(PC_(par) + 1);
-    if (!log_ram[0x13de60 + NIVEL]) log_ram[0x13de60 + NIVEL] = 1; E_(0x15ee84) = NIVEL; log_planetas(NIVEL); log_nave(); log_punto_control(1); guarda(0, 1); log_llegada(); return 1;
+    if (!log_ram[0x13de60 + NIVEL]) log_ram[0x13de60 + NIVEL] = 1; E_(0x15ee84) = NIVEL; log_planetas(NIVEL); if (trae) { u32 tam; dib_espera(); u8 *m = dib_presta(&tam); log_regresa(m, tam); } log_nave_libre(); log_nave(); log_punto_control(1); guarda(0, 1); log_llegada(); return 1;
 }
 static void sale_de(int accion, int a, int de) { gu_espera(); dib_espera(); snd_calla(); sceKernelDelayThread(60000); snd_me_halt(); reg_vacia(); int x = lanza(accion, a, de, ord.ranura, 0); apunta("no se pudo lanzar el inicio: %08x", (unsigned)x); reg_vacia(); sceKernelExitGame(); }
 /* Con el menú del título abierto la escena sigue sonando: un hilo lee solo el sonido del video, desde donde se quedó, y al terminar vuelve a empezar */

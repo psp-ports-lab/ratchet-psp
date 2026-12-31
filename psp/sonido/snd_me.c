@@ -50,7 +50,7 @@ static volatile int g_full;
 static unsigned int g_wait = 500, g_blocks, g_lat, g_lat_max, g_ticks;   /* medidas */
 
 /* La orden va primero y el espejo después: si el hilo de sonido entra en el medio, el ME ya la tiene. */
-void snd_me_push(unsigned int op, unsigned int a, unsigned int b) {
+static void push(unsigned int op, unsigned int a, unsigned int b) {
     unsigned int t = g_tail;
     if (t - g_drained >= ME_Q) {
         g_full = 1;
@@ -67,6 +67,17 @@ void snd_me_push(unsigned int op, unsigned int a, unsigned int b) {
     if (op == ME_ADDR && (a >> 1 & 31) < 24) g_touch[core * 24 + (a >> 1 & 31)] = t;
     if (op == ME_SILENCE)
         for (int i = 0; i < 48; i++) g_touch[i] = t;
+}
+
+/* Escriben dos hilos, el de efectos y el de música: sin esto, si uno corta al otro en el medio, la cuenta retrocede y se pierden órdenes. */
+void snd_me_push(unsigned int op, unsigned int a, unsigned int b) {
+#ifdef SND_HOST
+    push(op, a, b);
+#else
+    int k = sceKernelCpuSuspendIntr();
+    push(op, a, b);
+    sceKernelCpuResumeIntr(k);
+#endif
 }
 
 static void submit(int job, short *out, int n) {
@@ -384,9 +395,13 @@ void snd_me_halt(void) {
 }
 
 void snd_me_log(void) {
+#ifdef VEME
+    { volatile me_box *b = BOX; psp_log("COMPRUEBA ME: ram %u leidas %u mal (%u cambian), propia %u vueltas %u mal, estado %u mal, modo %d", b->ram_n, b->ram_mal, b->ram_dos, b->propia_n / 128, b->propia_mal, b->estado_mal, g_mode);
+      static unsigned v; for (; v < b->ej_n && v < 12; v++) psp_log("  ejemplo clase %u en %x: %08x, debia %08x", b->ej[v].clase, b->ej[v].dir, b->ej[v].leido, b->ej[v].debia); }
+#endif
     if (g_mode != LIVE || !g_blocks) return;
-    psp_log("sonido: Media Engine: %u bloques, respuesta en %u us (máx. %u), %u pasos de su reloj por bloque, %u órdenes", g_blocks,
-            g_lat / g_blocks, g_lat_max, g_ticks / g_blocks, g_tail);
+    psp_log("sonido: Media Engine: %u bloques, respuesta en %u us (máx. %u), %u pasos de su reloj por bloque, %u órdenes, %u bloques reparados", g_blocks,
+            g_lat / g_blocks, g_lat_max, g_ticks / g_blocks, g_tail, BOX->reparados);
     g_blocks = g_lat = g_lat_max = g_ticks = 0;
 }
 #endif

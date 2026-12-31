@@ -132,8 +132,12 @@ static spu_voice *voice_of(unsigned int e) {
 }
 
 void spu_set_param(unsigned int e, unsigned int v) {
-    ME_PUSH(ME_PARAM, e, v);
     spu_voice *p = voice_of(e);
+    /* volumen o tono que ya estaba puesto: no gasta lugar en la cola del Media Engine */
+    int r = (e >> 8) & 0xFF;
+    if (p && ((r == 0 && p->voll == vol_q15(v)) || (r == 1 && p->volr == vol_q15(v)) || (r == 2 && p->pitch == (v & 0x3FFF))))
+        return;
+    ME_PUSH(ME_PARAM, e, v);
     int c = E_CORE(e);
     switch ((e >> 8) & 0xFF) {
     case 0x00: if (p) p->voll = vol_q15(v); break;
@@ -375,6 +379,52 @@ static inline void copy_words(short *to, const short *from, int n) {   /* n múl
 /* Lee el bloque que toca y deja sus 28 muestras en o (alineado a 4; antes de o está lo anterior de la voz). Con o = 0
  * la voz no se oye y solo avanza; al volver, la historia del decodificador tarda unos bloques en ser la correcta y
  * esos no se guardan. */
+#if defined(VEME) && defined(SND_ME)
+#define VE (*(volatile me_box **)(ME_LOCAL + 0x7FC8))
+static __attribute__((noinline)) void ve_ej(unsigned clase, unsigned dir, unsigned leido, unsigned debia) {
+    volatile me_box *b = VE; unsigned n = b->ej_n++;
+    if (n < 12) b->ej[n].clase = clase, b->ej[n].dir = dir, b->ej[n].leido = leido, b->ej[n].debia = debia;
+}
+static __attribute__((noinline)) void ve_ram(unsigned int a) {
+    const u32_t *x = (const u32_t *)(g_ram + a); const volatile u32_t *y = (const volatile u32_t *)((__UINTPTR_TYPE__)x | 0x40000000);
+    VE->ram_n++;
+    for (int i = 0; i < 4; i++) {
+        u32_t u = x[i], v = y[i];
+#ifdef FALLA
+        if (VE->ram_n % FALLA == 7 && i == 2) u ^= 0x100;
+#endif
+        if (u != v) { u32_t w = y[i]; VE->ram_mal++; if (w != v) VE->ram_dos++; ve_ej(w != v ? 2 : 1, a + i * 4, u, v); }
+    }
+}
+#define VE_RAM(a) ve_ram(a)
+#else
+#define VE_RAM(a) ((void)0)
+#endif
+#ifdef SND_ME
+/* La memoria propia del Media Engine pierde bits cuando pasa un rato sin tocarse: medido en una PSP-2000, 3 de cada 1000 bloques leídos, y se oye como
+ * estática. Cada bloque decodificado lleva una suma en los 24 bits altos de sus marcas; si no cuadra, se decodifica otra vez de la RAM. */
+static inline u32_t suma_de(const cache_block *q) {
+    typedef u32_t __attribute__((may_alias)) word;
+    const word *w = (const word *)q->pcm;
+    u32_t x = q->flags & 255;
+    for (int i = 0; i < 14; i++)
+        x = (x << 1 | x >> 31) ^ w[i];
+    return (x ^ x >> 13) << 8;
+}
+#define PON_SUMA(q) ((q)->flags |= suma_de(q))
+static inline int sano(cache_block *q) {
+#ifdef FALLA      /* prueba: voltea un bit cada tantas lecturas */
+    if (++ME_FALLAS % FALLA == 0) q->pcm[ME_FALLAS / FALLA % 28] ^= 1 << ME_FALLAS / FALLA % 15;
+#endif
+    if (((q->flags ^ suma_de(q)) & ~255u) == 0)
+        return 1;
+    REPARADOS++;
+    return 0;
+}
+#else
+#define PON_SUMA(q) ((void)0)
+#define sano(q) 1
+#endif
 static void next_block(spu_voice *p, int c, int bit, short *o) {
     unsigned int a = p->nax, fl;
     if ((g_irq_on[0] && g_irqa[0] == a) || (g_irq_on[1] && g_irqa[1] == a))
@@ -384,10 +434,10 @@ static void next_block(spu_voice *p, int c, int bit, short *o) {
     if (s != NO_SLOT) {
         cache_block *q = &g_slots[s & 255][k];
         g_used[s & 255] = 1;
-        if (q->mark == s >> 8) {
+        if (q->mark == s >> 8 && sano(q)) {
             WORK(6, 1);
             copy_words(o, q->pcm, 28);
-            fl = q->flags;
+            fl = q->flags & 255;
             p->blind = 0;
         } else {
             WORK(5, 1);
@@ -398,6 +448,7 @@ static void next_block(spu_voice *p, int c, int bit, short *o) {
             else {
                 copy_words(q->pcm, o, 28);
                 q->flags = fl;
+                PON_SUMA(q);
                 q->mark = s >> 8;
             }
         }
@@ -411,6 +462,7 @@ static void next_block(spu_voice *p, int c, int bit, short *o) {
             p->blind = 8;
         fl = g_ram[a + 1];
     }
+    if (o) VE_RAM(a);
     if ((fl & 4) && !p->lsa_fixed)
         p->lsa = a;
     a = (a + 16) & (SPU_RAM_SIZE - 16);

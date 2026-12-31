@@ -18,4 +18,5 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: |
           test "$TAG" = "v$(tr -d '[:space:]' < psp/VERSION)"
-          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --title "Ratchet & Clank for PSP ${TAG#v}" --notes-file "docs/releases/${TAG#v}.md"
+          PRE=""; if grep -q "This is a test version" "docs/releases/${TAG#v}.md"; then PRE="--prerelease"; fi
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --title "Ratchet & Clank for PSP ${TAG#v}" --notes-file "docs/releases/${TAG#v}.md" $PRE

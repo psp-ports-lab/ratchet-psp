@@ -52,7 +52,10 @@ static u8 *M(u32 a, int n) {
 static u64 dma_q;
 /* Copias entre la memoria y la memoria rápida (canales 8 y 9). Los demás canales se dan por terminados sin hacer nada. */
 #ifdef EN_PSP      /* de a 16 bytes con la VFPU: C700 y C710 son temporales del código traducido */
-static inline void c16(u8 *d, const u8 *o, u32 n) { for (; n >= 32; n -= 32, d += 32, o += 32) __asm__ volatile("lv.q C700, 0(%1)\n lv.q C710, 16(%1)\n sv.q C700, 0(%0)\n sv.q C710, 16(%0)" : : "r"(d), "r"(o) : "memory"); if (n) __asm__ volatile("lv.q C700, 0(%1)\n sv.q C700, 0(%0)" : : "r"(d), "r"(o) : "memory"); }
+/* Las líneas que se van a escribir enteras se crean en la caché (0x18) sin leerlas antes: con el mapa de choques era la mitad del costo. */
+static void c16(u8 *d, const u8 *o, u32 n) { while (n >= 16 && (u32)d & 63) { __asm__ volatile("lv.q C700, 0(%1)\n sv.q C700, 0(%0)" : : "r"(d), "r"(o) : "memory"); n -= 16; d += 16; o += 16; }
+    for (; n >= 64; n -= 64, d += 64, o += 64) __asm__ volatile("lv.q C700, 0(%1)\n lv.q C710, 16(%1)\n cache 0x18, 0(%0)\n sv.q C700, 0(%0)\n sv.q C710, 16(%0)\n lv.q C700, 32(%1)\n lv.q C710, 48(%1)\n sv.q C700, 32(%0)\n sv.q C710, 48(%0)" : : "r"(d), "r"(o) : "memory");
+    for (; n >= 32; n -= 32, d += 32, o += 32) __asm__ volatile("lv.q C700, 0(%1)\n lv.q C710, 16(%1)\n sv.q C700, 0(%0)\n sv.q C710, 16(%0)" : : "r"(d), "r"(o) : "memory"); if (n) __asm__ volatile("lv.q C700, 0(%1)\n sv.q C700, 0(%0)" : : "r"(d), "r"(o) : "memory"); }
 #else
 #define c16 memcpy
 #endif

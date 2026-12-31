@@ -5,7 +5,7 @@ u8 *const log_ram = (u8 *)BASE;
 void log_anota(const char *fmt, ...) { char t[256]; va_list a; va_start(a, fmt); vsnprintf(t, sizeof t, fmt, a); va_end(a); anota("%s", t); }
 void log_inicia(const char *d)
 {
-    char q[256]; strncpy(dir, d, sizeof dir - 1); snprintf(q, sizeof q, "%slogica.txt", reg_dir); sceIoRemove(q); carga_caja();
+    char q[256]; strncpy(dir, d, sizeof dir - 1); snprintf(q, sizeof q, "%slogica.txt", reg_dir); reg_guarda(q); carga_caja();
     SceUID m = sceKernelAllocPartitionMemory(2, "ps2", PSP_SMEM_Addr, RAM + 0x4000 + 0x4000, (void*)(BASE - 0x4000)); if (m < 0) alto("memoria", m);
 }
 #include "textos.h"
@@ -282,6 +282,9 @@ int log_compra(const Fila *f)      /* 1 comprado, 0 no alcanza, -1 lleno */
 void log_cierra_tienda(void) { if (log_tienda > 1) ram[log_tienda + 0x20] = 1; log_tienda = 0; }
 /* Lo que dicen los personajes, y lo que sigue después de una escena o un video: el original lo hace al terminar la escena, que aquí se salta. */
 u32 log_dialogo; static void sigue_dialogo(void) { u32 m = E32(0x00179200 + 8), d = E32(0x00179200 + 12); if (!m) return; E32(0x00179200 + 8) = E32(0x00179200 + 12) = 0; if (m >= RAM || d >= RAM || !d) return; anota("sigue el dialogo de %x", (unsigned)m); arg_ps2[0] = 1; juego(0x002677b8, m, d); arg_ps2[0] = 0; }
+#ifdef ENSAYO
+void log_da(int i) { juego(0x002618d8, i, 1); }
+#endif
 int log_nuevo(void) { static u8 a[37]; static int ya; int q = 0; for (int i = 1; i < 37; i++) { u8 t = ram[0x13d5c8 + i]; if (ya && t && !a[i]) q = i; a[i] = t; } ya = 1; return q; }
 #ifdef MENU
 /* Escenas hechas con el motor. Las lee y las mueve el juego (start_scene y update_cutscene_playback): actores, cámara, voces y textos salen de escenas.bin, por partes de 80 cuadros. */
@@ -314,13 +317,56 @@ void log_prueba_f(int q) { if (q >= 10) { ram[0x13de48 + 8] = 1; if (q >= 20) ra
 int log_escena_prueba(int n) { if (n > 14 || !E32(0x137c80 + 0x2afc + n * 592 + 0x11c)) return 0; esc_pide(0x299b68, n, 0); return 1; }
 static void escena_fin(void) { log_escena = 0; E32(0x1517d8) = cd_antes[2]; anota("escena terminada en el cuadro %d", (int)E32(0x16c960 + 0x34)); }
 #endif
-u32 log_cuadro(void) { u32 a = sceKernelGetSystemTimeLow(); limpia_listas(); E32(0x00179200 + 0x14) = 0;
+/* Huesos ya calculados (parches_log.py, tramo H): clave de seis palabras, clase otra vez y la matriz desde el byte 64. hueso_pend: la entrada que falta llenar y de dónde */
+u32 hueso_mem[128 * 32] __attribute__((aligned(64))); u32 hueso_pend[4] __attribute__((aligned(16)));
+#ifdef VEHUESOS      /* prueba: compara cada acierto con el cálculo entero. Solo pisa registros de paso */
+u32 hueso_n[4]; __asm__(".text\n.set push\n.set noreorder\n.set noat\n.globl hueso_compara_asm\nhueso_compara_asm:\n lw $8, 8($2)\n lui $9, %hi(hueso_n)\n addiu $9, $9, %lo(hueso_n)\n sll $8, $8, 2\n addu $8, $8, $9\n lw $10, 0($8)\n addiu $10, $10, 1\n sw $10, 0($8)\n"
+    " lw $8, 8($2)\n beq $8, $0, 2f\n addiu $11, $0, 0\n1: addu $12, $1, $11\n addu $13, $3, $11\n lw $12, 64($12)\n lw $13, 0($13)\n bne $12, $13, 3f\n addiu $11, $11, 4\n slti $12, $11, 64\n bne $12, $0, 1b\n nop\n2: jr $31\n nop\n3: lw $10, 8($9)\n addiu $10, $10, 1\n sw $10, 8($9)\n jr $31\n sw $1, 12($9)\n.set pop");
+static void mira_huesos(void) { static int p, a; if (hueso_n[2] != a) { const u32 *e = (u32 *)hueso_n[3]; static int k; if (k++ < 40) anota("HUESO distinto (%d): clase y hueso %08x, cuadros %06x %06x, mezcla %08x, orden %08x, modo %d, paso %u", (int)(hueso_n[2] - a), (unsigned)e[5], (unsigned)e[1], (unsigned)e[2], (unsigned)e[3], (unsigned)e[4], (int)E32(0x15f6a8), (unsigned)E32(0x15f4f8)); a = hueso_n[2]; }
+    if (++p % 500 == 0) anota("HUESOS: %u calculados, %u repetidos, %u DISTINTOS", (unsigned)hueso_n[0], (unsigned)hueso_n[1], (unsigned)hueso_n[2]); }
+#else
+#define mira_huesos()
+#endif
+/* Puertas de Quartu (parches_log.py, tramo U): los objetos activos que pueden ser blanco (marca 0x20 y ficha en sus variables) se buscan una vez por paso.
+ * Devuelve abre | cierra << 1; si algo abre, el juego descarta lo de cerrar, así que ahí se corta */
+u32 puerta_n[4];
+static inline int en_cubo(const float *p, s32 i) {
+    if (i == -1) return 0; const float *c = &EF(E32(0x1601ac) + i * 128); float x = p[0] - c[12], y = p[1] - c[13], z = p[2] - c[14], a = x * c[16] + y * c[20] + z * c[24]; if (!(a >= -1 && a <= 1)) return 0;
+    a = x * c[17] + y * c[21] + z * c[25]; if (!(a >= -1 && a <= 1)) return 0; a = x * c[18] + y * c[22] + z * c[26]; return a >= -1 && a <= 1; }
+#define BLANCO(o) (*(u16 *)(ram + (o) + 0x34) & 0x20 && E32(E32((o) + 0x78)))
+u32 puerta_mira(u32 m, u32 abre, u32 cierra, u32 v) {
+    static u32 l[256], n, paso = ~0u, de; if (v & 1) return 1;
+    if (paso != E32(0x15f4f8) || de != m) { paso = E32(0x15f4f8); de = m; n = 0; for (u32 o = m; o; o = E32(o + 0x28)) if (BLANCO(o) && n < 256) l[n++] = o; }
+    for (u32 i = 0; i < n; i++) { u32 o = l[i]; if (!BLANCO(o)) continue; const float *p = &EF(o + 16); if (en_cubo(p, abre)) return 1; if (!(v & 2) && !en_cubo(p, cierra)) v |= 2; }
+    return v; }
+#ifdef VEPUERTA      /* prueba: el juego hace también su recorrido y se comparan */
+static void mira_puertas(void) { static int p; if (++p % 500 == 0) anota("PUERTAS: %u miradas, %u DISTINTAS, %u abren", (unsigned)puerta_n[1], (unsigned)puerta_n[2], (unsigned)puerta_n[3]); }
+#else
+#define mira_puertas()
+#endif
+#ifdef VIGILATOPE      /* prueba: ¿alguien usa el final de la memoria? */
+static void mira_tope(void) { static u8 *c; static int av, k; if (++k % 25 || av > 7) return; u32 d = 0x1fe8000, n = 0x8000; if (!c) { c = memalign(64, n); memset(ram + d, 0xA5, n - 0x2000); } for (u32 i = 0; i < n - 0x2000; i += 4) if (E32(d + i) != 0xA5A5A5A5) { av++; anota("TOPE: %x tiene %08x, modo %d", (unsigned)(d + i), (unsigned)E32(d + i), (int)E32(0x15f6a8)); memset(ram + d, 0xA5, n - 0x2000); break; } }
+#else
+#define mira_tope()
+#endif
+#ifdef VIGILASEC      /* prueba: objetos con una animación que su modelo no tiene */
+static void mira_sec(void) { static int av; if (av > 12) return; for (u32 m = E32(0x160098), z = E32(0x1600a0); m < z; m += 0x100) { if (ram[m + 0x20] >= 128) continue; u32 v = E32(m + 0x24); if (!v) continue; int q = -1; u32 p = 0; if (v < RAM && !(v & 15)) { for (int k = 0; k < 2; k++) { q = ram[m + 0x52 + k]; if (q == 255) continue; p = E32(v + 0x48 + q * 4); if (p >= RAM || p & 15) break; q = -1; } if (q < 0) continue; }
+    av++; anota("SEC: %x clase %d id %d estado %d act %x modelo %x tiene %d, pide %d = %08x, banderas %04x %04x, modo %d", (unsigned)m, *(s16 *)(ram + m + 0xa6), *(s16 *)(ram + m + 0xb2), ram[m + 0x20], (unsigned)E32(m + 0x74), (unsigned)v, v < RAM ? ram[v + 12] : 0, q, (unsigned)p, *(u16 *)(ram + m + 0x34), *(u16 *)(ram + m + 0x36), (int)E32(0x15f6a8)); reg_vacia(); } }
+#else
+#define mira_sec()
+#endif
+u32 log_cuadro(void) { mira_tope(); mira_sec(); u32 a = sceKernelGetSystemTimeLow(); limpia_listas(); E32(0x00179200 + 0x14) = 0;
 #ifdef PONNAN      /* prueba: quita el valor a la posición de Ratchet cada tantos pasos */
     { static int n; if (++n % PONNAN == 0) E32(HEROE) = 0x7FC00000; }
 #endif
     { static u32 lista; if (!lista) lista = E32(0x161280); E32(0x161280) = lista; }      /* lista de dibujo de la PS2: nadie la manda, así que cada paso empieza en el mismo sitio y no pisa el resto */
     E32(0x15f4f8)++; memset(r, 0, 512); salio = 0;
 #ifdef MENU
+#ifndef SINSEGUIR
+    /* Si una escena terminó en un video, el diálogo sigue apenas acaba, antes de que se mueva el mundo. En la PS2 nadie ve ese hueco: con un paso normal
+     * en el medio, el plomero de Novalis daba la charla por acabada y no abría el planeta */
+    if (!esc_f && E32(0x15f6a8) == 0) sigue_dialogo();
+#endif
     if (esc_f) escena_empieza();
     
 #ifdef PRUEBAESCENA
@@ -328,7 +374,7 @@ u32 log_cuadro(void) { u32 a = sceKernelGetSystemTimeLow(); limpia_listas(); E32
 #endif
     { u32 md = E32(0x15f6a8); if (md == 2 || md == 6) { if (!setjmp(vuelta)) llama_ps2(md == 2 ? 0x29a300 : 0x291868, 0, 0); if (E32(0x15f6a8) != md) escena_fin(); mira_salto(); return sceKernelGetSystemTimeLow() - a; } }
 #endif
-    if (!setjmp(vuelta)) llama_ps2(ENTRADA, 0, 0); mira_salto(); mira_heroe(); mira_animacion(); log_dialogo = E32(0x00179200 + 0x14);
+    if (!setjmp(vuelta)) llama_ps2(ENTRADA, 0, 0); mira_salto(); mira_heroe(); mira_animacion(); { static u32 mh; if (E32(0x15f6a8) != mh) { mh = E32(0x15f6a8); memset(hueso_mem, 0, sizeof hueso_mem); } } mira_huesos(); mira_puertas(); log_dialogo = E32(0x00179200 + 0x14);
 #ifdef MENU
     if (E32(0x15f6a8) != 2 && !esc_f)      /* tras una escena lo sigue el juego; tras un video, aqui */
 #endif
@@ -414,6 +460,23 @@ u32 sust_00266de8(u32 a, u32 sector, u32 n)
     }
     anota("disco: no esta el sector %u (%u)", (unsigned)sector, (unsigned)n); return 0;
 }
+/* Novalis se preparó con la nave escondida: el alcalde la esconde en cada paso hasta que se habla con él. Al cargar, el juego la muestra (0x2a3560) y el alcalde decide;
+ * sin esto, quien vuelve a Novalis con esa charla ya hecha no puede subir. */
+void log_nave_libre(void)
+{
+#ifndef NAVEPRESA
+    u32 m = E32(0x13e130); if (!m || m >= RAM || !(EU16(m + 0x34) & 3)) return; EU16(m + 0x34) &= ~3; E32(m + 0x94) = E32(E32(m + 0x24) + 0x10); anota("nave: estaba escondida, se muestra");
+#endif
+}
+#ifdef SUBE      /* prueba: se para junto a la nave y toca triángulo */
+void log_sube(u32 *b)
+{
+    static u32 n, va = ~0u; n++; u32 m = E32(0x13e130), hm = E32(0x13f450 + 0x2080), md = E32(0x15f6a8); if (n < 150 || !m) return;
+    if (md == 0) { static const float D[8][2] = { { 3, 0 }, { 0, 3 }, { -3, 0 }, { 0, -3 }, { 2, 2 }, { -2, 2 }, { -2, -2 }, { 2, -2 } }; int k = n / 100 % 8; float p[3] = { EF(m + 0x10) + D[k][0], EF(m + 0x14) + D[k][1], EF(m + 0x18) + .3f };
+        if (n % 100 == 0) for (int i = 0; i < 3; i++) EF(HEROE + i * 4) = EF(hm + 0x10 + i * 4) = p[i]; *b = n % 50 > 40 && n % 50 < 44 ? 0x10 : 0; } else *b = 0;
+    u32 q = EU16(m + 0x34) | EU16(E32(m + 0x78) + 12) << 16 | md << 24; if (q != va) { va = q; anota("[sube] %u: nave bits %x, cerca %d, modo %d", (unsigned)n, EU16(m + 0x34), EU16(E32(m + 0x78) + 12), (int)md); }
+}
+#endif
 /* La nave que Ratchet trae puede no ser la que había al preparar el planeta (load_hero_ship): se lee su archivo encima de la otra, que es igual o más grande, se registran sus dos clases y se cambia la que está estacionada. */
 void log_nave(void)
 {
@@ -559,11 +622,16 @@ void log_vuelve(void) { copia_punto(0);
 #endif
     tx_pone(0); modelos_punto(); E32(0x13f450 + 0x22a8) = E32(0x15eea0); }
 /* Una vez por paso. Guarda al pasar por cada lugar, parado en el suelo y con vida. Devuelve 1 si acaba de guardar. */
+int log_punto_pide;      /* se consiguió un arma o aparato: guardar apenas esté parado, para no perderlo al morir */
 int log_punto_control(int primero)
 {
     static const float L[][3] = { { 167.5f, 133.5f, 29 }, { 148.5f, 159.5f, 34.2f }, { 124.5f, 168.5f, 30.5f }, { 110.5f, 197.5f, 34.5f }, { 108.5f, 218.5f, 35.2f }, { 102.5f, 254.5f, 33.5f }, { 98.5f, 278.5f, 33.5f }, { 117.5f, 283.5f, 33.8f }, { 141.5f, 280.5f, 31.5f } };
     static float za; static int quieto; float x = EF(HEROE), y = EF(HEROE + 4), z = EF(HEROE + 8); if (primero) { cual = 0; copia_punto(1); return 0; }
     if (fabsf(z - za) < .05f) quieto++; else quieto = 0; za = z; if (quieto < 8 || (int)E32(0x13f450 + 0x22a8) <= 0) return 0;
+#ifndef SINMUERTE      /* prueba: la falla de la 0.1.3 */
+    { u32 e = E32(0x13f450 + 0x2084); if (e == 0x3D || e == 0x6A || e == 0x77 || e >= 0x7B && e <= 0x80 || e == 0x82) return 0; }      /* muriendo: al caer al vacío se queda quieto con vida y revivir ahí no terminaba nunca */
+#endif
+    if (log_punto_pide && E32(0x15f6a8) == 0) { log_punto_pide = 0; copia_punto(1); anota("punto de control por lo conseguido"); return 2; }
 #ifdef PUNTOS_SOLOS
     { static float px, py, pz; static int vida, calma; int v = E32(0x13f450 + 0x22a8); if (v < vida) calma = 0; else calma++; vida = v; if (calma < 150 || quieto < 8 || hypotf(hypotf(x - px, y - py), z - pz) < 25) return 0;
       px = x; py = y; pz = z; cual++; copia_punto(1); anota("punto de control %d en %.1f %.1f %.1f", cual, x, y, z); return 1; }
@@ -618,3 +686,32 @@ void log_caza(float *x, float *y, u32 *b)
     if (n % 500 == 0) anota("[caza] %u: heroe %.1f %.1f %.1f, busca %d a %.1f, vida %d", (unsigned)n, hx, hy, hz, que, dm, (int)E32(0x13f450 + 0x22a8));
 }
 #endif
+#ifdef CHARLA
+void log_charla(int clase, u32 *b)
+{
+    static u32 n; n++; if (n < 200) return; u32 m = E32(0x160098); for (int i = 0; i < 1500 && ram[m + 0x20] != 0xff && *(s16 *)(ram + m + 0xa6) != clase; i++) m += 0x100;
+    if (*(s16 *)(ram + m + 0xa6) != clase) { if (n % 500 == 0) anota("[charla] no hay clase %d: base %x, se queda en %x", clase, (unsigned)E32(0x160098), (unsigned)m); return; }
+    u32 v = E32(m + 0x78), md = E32(0x15f6a8); if (n == 200) E32(0x15ee98) = 9000;
+    if (md == 0) { float a = EF(m + 0x48), p[3] = { EF(m + 0x10) + cosf(a) * 1.5f, EF(m + 0x14) + sinf(a) * 1.5f, EF(m + 0x18) + .1f }; u32 hm = E32(0x13f450 + 0x2080);
+        if (n % 100 == 0) for (int i = 0; i < 3; i++) EF(HEROE + i * 4) = EF(hm + 0x10 + i * 4) = p[i]; EF(HEROE + 0x18) = a > 0 ? a - 3.14159f : a + 3.14159f; *b = n % 50 < 3 ? 0x10 : 0; }
+    static u32 va; u32 q = ram[m + 0x20] | (EU16(v + 0x36) & 255) << 8 | md << 16; char t[24]; for (int i = 0; i < 19; i++) t[i] = '0' + ram[0x13de48 + i]; t[19] = 0; static char ta[24];
+    if (q != va || strcmp(t, ta)) { va = q; strcpy(ta, t); anota("[charla] %u: personaje estado %d, paso %d, ultimo %d, modo %d, tornillos %d, planetas %s", (unsigned)n, ram[m + 0x20], *(s16 *)(ram + v + 0x36), *(s16 *)(ram + v + 4), (int)md, (int)E32(0x15ee98), t); }
+}
+#endif
+#ifdef BOTS
+#include "bot.h"
+#endif
+/* Volver a un planeta: ver regreso.h. `mem` es memoria prestada de `tam` bytes. */
+#define REG_BASE E32(0x160098)
+#define REG_LLAMA(f, a, b) juego(f, a, b)
+#define REG_AVANZA 0x2514b8
+#define REG_PONE 0x251e30
+#define REG_BORRA 0x24fba0
+#define REG_ANOTA anota
+#include "regreso.h"
+void log_regresa(u8 *mem, u32 tam)
+{
+    char q[256]; snprintf(q, sizeof q, "%sregreso.bin", dir); SceUID f = sceIoOpen(q, PSP_O_RDONLY, 0); if (f < 0) { anota("falta regreso.bin"); return; } int n = sceIoLseek32(f, 0, PSP_SEEK_END); sceIoLseek32(f, 0, PSP_SEEK_SET);
+    if (n < 64 || n + 32768 > (int)tam || sceIoRead(f, mem, n) != n) { anota("regreso.bin: no se pudo leer (%d de %u)", n, (unsigned)tam); sceIoClose(f); return; } sceIoClose(f);
+    u32 t = sceKernelGetSystemTimeLow(); regresa(mem, (short *)(mem + (n + 63 & ~63)), NIVEL); anota("regreso: %.0f ms, %u bytes del final de la memoria", (sceKernelGetSystemTimeLow() - t) / 1000.f, (unsigned)reg_final);
+}

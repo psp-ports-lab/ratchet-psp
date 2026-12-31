@@ -15,7 +15,6 @@ PSP_MAIN_THREAD_ATTR(PSP_THREAD_ATTR_USER | PSP_THREAD_ATTR_VFPU);
 PSP_HEAP_SIZE_KB(12 * 1024);
 #include "../cine/partida.h"
 static void anota(const char *fmt, ...) { char t[256]; va_list a; va_start(a, fmt); int n = vsnprintf(t, sizeof t - 1, fmt, a); va_end(a); if (n > (int)sizeof t - 2) n = sizeof t - 2; t[n++] = '\n'; SceUID f = sceIoOpen(ruta_de("inicio.txt", 0), PSP_O_WRONLY | PSP_O_CREAT | PSP_O_APPEND, 0777); if (f >= 0) { sceIoWrite(f, t, n); sceIoClose(f); } }
-#define CINE_ME
 #define CINE_ANOTA anota
 #include "../cine/cine.h"
 /* --- Dibujo --- */
@@ -95,14 +94,15 @@ static void viaja(int de, int a, int r)
     a_nivel(a, de, r, 0);
 }
 /* A la pantalla de título: la lleva el programa de Veldin, que tiene el menú original en la memoria. */
-static void al_titulo(void) { empieza(0xFF000000); muestra(); empieza(0xFF000000); muestra(); int x = lanza(ORD_TITULO, 0, 0, 0, 0); anota("no se pudo lanzar el titulo: %08x", (unsigned)x); avisa("No se pudo abrir el juego", "Falta la carpeta nivel0", 0); sceKernelExitGame(); }
+static void al_titulo(void) { suena = 0; empieza(0xFF000000); muestra(); empieza(0xFF000000); muestra(); anota("lanza el titulo"); sceKernelDelayThread(200000); int x = lanza(ORD_TITULO, 0, 0, 0, 0); anota("no se pudo lanzar el titulo: %08x", (unsigned)x); avisa("No se pudo abrir el juego", "Falta la carpeta nivel0", 0); sceKernelExitGame(); }
 static int salir(int a, int b, void *c) { pide_salir = 1; return 0; }
 static int avisos(SceSize n, void *a) { sceKernelRegisterExitCallback(sceKernelCreateCallback("salir", salir, 0)); sceKernelSleepThreadCB(); return 0; }
 int main(int c, char **v)
 {
     const char *b = strrchr(v[0], '/'); if (b) snprintf(base, sizeof base, "%.*s", (int)(b - v[0]) + 1, v[0]); __asm__ volatile("ctc1 $0, $31"); sceKernelStartThread(sceKernelCreateThread("avisos", avisos, 0x11, 0x1000, 0, 0), 0, 0); scePowerSetClockFrequency(333, 333, 166); sceCtrlSetSamplingMode(PSP_CTRL_MODE_ANALOG);
-    Orden o; int hay_o = lee_orden(&o); if (!hay_o) sceIoRemove(ruta_de("inicio.txt", 0)); anota("inicio en %s, orden %d (de %d a %d, partida %d)", base, hay_o ? o.accion : 0, hay_o ? o.de : 0, hay_o ? o.nivel : 0, hay_o ? o.ranura : 0);
-    cine_idioma = idioma_de(); SceIoStat s; int n = sceIoGetstat(ruta_de("inicio%d.bin", cine_idioma), &s) >= 0 ? s.st_size : 0; datos = n ? memalign(64, n) : 0; hud = memalign(64, 1152 + 65536); memcine = memalign(64, 4 << 20); if (!datos || lee_todo(ruta_de("inicio%d.bin", cine_idioma), datos, n) != n || lee_todo(ruta_de("marcador.bin", 0), hud, 1152 + 65536) != 1152 + 65536 || !memcine) { anota("faltan los dibujos del inicio (idioma %d) o marcador.bin", cine_idioma); sceKernelExitGame(); return 0; }
+    Orden o; int hay_o = lee_orden(&o); if (!hay_o) { SceIoStat z; if (sceIoGetstat(ruta_de("inicio.txt", 0), &z) >= 0 && z.st_size > 32768) sceIoRemove(ruta_de("inicio.txt", 0)); anota("---- se abre el juego, memoria libre %u KB", (unsigned)sceKernelTotalFreeMemSize() >> 10); } anota("inicio en %s, orden %d (de %d a %d, partida %d)", base, hay_o ? o.accion : 0, hay_o ? o.de : 0, hay_o ? o.nivel : 0, hay_o ? o.ranura : 0);
+    cine_idioma = idioma_de(); SceIoStat s; int n = sceIoGetstat(ruta_de("inicio%d.bin", cine_idioma), &s) >= 0 ? s.st_size : 0; datos = n ? memalign(64, n) : 0; hud = memalign(64, 1152 + 65536); memcine = memalign(64, 4 << 20); int leido = 0; for (int i = 0; i < 5 && !leido && datos && hud && memcine; i++) { if (i) { anota("la lectura fallo, otra vez"); sceKernelDelayThread(300000); } leido = lee_todo(ruta_de("inicio%d.bin", cine_idioma), datos, n) == n && lee_todo(ruta_de("marcador.bin", 0), hud, 1152 + 65536) == 1152 + 65536; }
+    if (!leido) { anota("faltan los dibujos del inicio (idioma %d) o marcador.bin", cine_idioma); sceKernelExitGame(); return 0; }
     im = (Img *)(datos + 8); nmus = sceIoGetstat(ruta_de("musica.pcm", 0), &s) >= 0 ? s.st_size : 0; if (nmus > 176400 && (mus = memalign(64, nmus))) { lee_todo(ruta_de("musica.pcm", 0), mus, nmus); sceKernelStartThread(sceKernelCreateThread("musica", hilo_mus, 0x12, 0x1000, PSP_THREAD_ATTR_USER, 0), 0, 0); }
     sceKernelDcacheWritebackAll(); for (int i = 0; i < 3; i++) lee_partida(i, pa + i); gu_prende(); if (hay_o && (o.ranura < 0 || o.ranura > 2 || o.nivel < 0 || o.nivel >= NNIV || o.de < 0 || o.de >= NNIV)) hay_o = 0;
     if (hay_o && o.accion == ORD_VIAJE) viaja(o.de, o.nivel, o.ranura);

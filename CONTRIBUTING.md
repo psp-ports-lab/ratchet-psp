@@ -13,8 +13,8 @@ The game writes down what happens by itself. The files are in `PSP/GAME/RATCHET`
 | `nivelN/logica.txt` | What the game code did on that planet, and where it failed if it crashed |
 | `build_log.txt` | From the builder, in `C:\ratchet-psp-build`, if the build failed |
 
-N goes from 0 (Veldin, the first one) to 18, in the order of the story. **Opening the same planet again overwrites its logs**, so copy them
-before you play again.
+N goes from 0 (Veldin, the first one) to 18, in the order of the story. The logs of the time before are kept as
+`junto_ant.txt` and `logica_ant.txt`. **Opening the same planet twice more overwrites them**, so copy them before you play again.
 
 1. Connect the PSP over USB and copy those files to your computer.
 2. On GitHub, go to **Issues > New issue** and choose **Bug** or **Performance**.

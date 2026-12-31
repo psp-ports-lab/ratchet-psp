@@ -400,4 +400,177 @@ for a in busca('N', [0x2042fffe, 0x218c0080, 0x70e02d88, 0x48a00000, 0x70052c3f,
     addu $1, $1, $28
     lv.q C700, 0($1)
 {abre(('200', '700'), ('220', '702'))}''')
+# H (get_moby_joint_matrices con un solo hueso): las piezas de las naves de Batalia y Gaspar preguntan en cada paso por el mismo hueso de una figura rígida, y muchos
+# enemigos lo piden dos o tres veces seguidas. El resultado, en el espacio del modelo, solo depende de la clase, los dos cuadros, la mezcla y el hueso: se guarda
+# (hueso_mem: 128 entradas de 128 bytes, clave y matriz). En las escenas (modo de juego, 0x15f6a8, distinto de 0) no: ahí los cuadros se leen sobre la misma memoria. Si hay piezas movidas a mano (0x60, 0x64) o una pose guardada (255) se calcula siempre.
+VEH = 'VEHUESOS' in os.environ      # prueba: calcula también los aciertos y los compara
+for a in busca('H', [0x8c980024, 0x3c0f0019, None, 0x8f18001c, 0x7de00000, 0x7284a389, 0x7de00010, 0x72a5ab89, 0x7de00020, 0x72c6b389, 0x7de00030, 0x72e7bb89, 0x7de00040, 0x73fffb89, 0x7de00050, 0x7de00060, 0x7de00070, 0x0000702d, 0x20010001, 0x02a0102d, 0x21e30080, 0x02c0202d, 0x8c850000, 0x20840004, 0x00000000, 0x00000000, 0x00052880, 0x00000000, 0x00b82820, 0x00000000, 0x8ca50004, 0x00000000, 0x94a60000, 0x00000000, 0x90a70004, 0x20a50001, 0x20c6ffff, 0x00000000, 0x00ef4020, 0x00000000, 0x1cc0fff9, 0xa1010000, 0xa0670000, 0x20630001, 0x2042ffff, 0x00000000, 0x1c40ffe7, 0x71c770c8, 0x200100ff, 0x21c20001, 0xa1e2007f, 0x01cf7020, 0xa1c10000, 0x00000000, 0x0280202d, 0x01e0282d, None, 0x00000000, 0x02a0082d, 0x3c0f0019, None, 0x22e2ffc0, 0x21e30080, 0x3c0e7000, 0x90640000, 0x20630001, 0x2021ffff, 0x00000000, 0x00042180, 0x00000000, 0x008e2020, 0x00000000, 0x78850000, 0x20420040, 0x78860010, 0x78870020, 0x78880030, 0x7c450000, 0x7c460010, 0x7c470020, 0x1c20ffef, 0x7c480030, 0x7280a3a9, 0x72a0aba9, 0x72c0b3a9, 0x72e0bba9, 0x73e0fba9, 0x03e00008, 0x00000000, 0x00000000]):
+    hilo(f'''#@ {a:x} {a:x}
+    lui $15, %hi(hueso_pend)
+    addiu $15, $15, %lo(hueso_pend)
+    sw $0, 0($15)
+    lui $1, 0x16
+    addu $1, $1, $28
+    lw $1, -2392($1)
+    bne $1, $0, HN_{a:x}
+    addiu $1, $5, -1
+    bne $1, $0, HN_{a:x}
+    addu $24, $4, $28
+    lw $9, 96($24)
+    lw $10, 100($24)
+    or $9, $9, $10
+    bne $9, $0, HN_{a:x}
+    lbu $9, 80($24)
+    lbu $10, 82($24)
+    addiu $1, $0, 255
+    beq $9, $1, HN_{a:x}
+    nop
+    beq $10, $1, HN_{a:x}
+    addu $25, $6, $28
+    lw $9, 36($24)
+    lw $10, 104($24)
+    lw $11, 108($24)
+    lw $12, 84($24)
+    lw $13, 80($24)
+    lw $14, 0($25)
+    lhu $1, 166($24)
+    ins $14, $1, 16, 16
+    srl $1, $10, 4
+    xor $1, $1, $9
+    srl $2, $11, 5
+    xor $1, $1, $2
+    srl $2, $12, 9
+    xor $1, $1, $2
+    xor $1, $1, $13
+    sll $2, $14, 4
+    xor $1, $1, $2
+    srl $2, $1, 7
+    xor $1, $1, $2
+    srl $2, $1, 14
+    xor $1, $1, $2
+    andi $1, $1, 127
+    sll $1, $1, 7
+    lui $2, %hi(hueso_mem)
+    addiu $2, $2, %lo(hueso_mem)
+    addu $1, $1, $2
+    lw $2, 0($1)
+    lw $3, 4($1)
+    xor $2, $2, $9
+    xor $3, $3, $10
+    or $2, $2, $3
+    lw $3, 8($1)
+    xor $3, $3, $11
+    or $2, $2, $3
+    lw $3, 12($1)
+    xor $3, $3, $12
+    or $2, $2, $3
+    lw $3, 16($1)
+    xor $3, $3, $13
+    or $2, $2, $3
+    lw $3, 20($1)
+    xor $3, $3, $14
+    or $2, $2, $3
+    bne $2, $0, HF_{a:x}
+    addu $25, $7, $28
+{'''    sw $1, 0($15)
+    sw $25, 4($15)
+    addiu $2, $0, 1
+    sw $2, 8($15)
+    j HN_{a:x}
+    nop
+'''.replace('{a:x}', f'{a:x}') if VEH else '''    lv.q C700, 64($1)
+    lv.q C710, 80($1)
+    lv.q C720, 96($1)
+    sv.q C700, 0($25)
+    lv.q C700, 112($1)
+    sv.q C710, 16($25)
+    sv.q C720, 32($25)
+    jr $31
+    sv.q C700, 48($25)
+'''}HF_{a:x}:
+    sw $0, 0($1)
+    sw $10, 4($1)
+    sw $11, 8($1)
+    sw $12, 12($1)
+    sw $13, 16($1)
+    sw $14, 20($1)
+    sw $9, 24($1)
+    sw $1, 0($15)
+    sw $25, 4($15)
+    sw $0, 8($15)
+HN_{a:x}:
+#@ {a + 0x148:x} {a + 0x148:x}
+    lui $2, %hi(hueso_pend)
+    addiu $2, $2, %lo(hueso_pend)
+    lw $1, 0($2)
+    beq $1, $0, HT_{a:x}
+    lw $3, 4($2)
+{'''    sw $31, 12($2)
+    jal hueso_compara_asm
+    nop
+    lw $31, 12($2)
+''' if VEH else ''}    lv.q C700, 0($3)
+    lv.q C710, 16($3)
+    lv.q C720, 32($3)
+    sv.q C700, 64($1)
+    lv.q C700, 48($3)
+    sv.q C710, 80($1)
+    sv.q C720, 96($1)
+    sv.q C700, 112($1)
+    lw $3, 24($1)
+    sw $0, 0($2)
+    sw $3, 0($1)
+HT_{a:x}:
+''')
+# U (las puertas de Quartu, swinging_door_update): cada puerta recorre todos los objetos activos preguntando si son enemigos y si están en su zona. puerta_mira
+# (logica.h) recorre la lista una vez por paso, se queda con los que pueden ser blanco y cada puerta mira solo esos.
+VEP = 'VEPUERTA' in os.environ      # prueba: deja también el recorrido del juego y compara
+for a in busca('U', uno=False, ws=[0x12000021, 0x24160001, 0x00000000, None, 0x0200202d, 0x5040000d, 0x8e100028, 0x26110010, 0x8e450004, None, 0x0220202d, 0x50400003, 0x8e450008, 0x10000004, 0x24150001, None, 0x0220202d, 0x02c2a00a, 0x8e100028, 0x1600ffef, 0x00000000, 0x1000000d, 0x92630020, 0x3c040016]):
+    hilo(f'''#@ {a + 8:x} {a + 8:x}
+    addu $25, $28, $18
+    lw $5, 4($25)
+    lw $6, 8($25)
+    sll $7, $20, 1
+    or $7, $7, $21
+    jal puerta_mira
+    move $4, $16
+{"""    lui $1, %hi(puerta_n)
+    ori $2, $2, 4
+    sw $2, %lo(puerta_n)($1)
+""" if VEP else f"""    andi $21, $2, 1
+    srl $20, $2, 1
+    move $16, $0
+    addu $25, $28, $19
+    j L_{a + 0x8c:x}
+    lbu $3, 32($25)
+"""}{f"""#@ {a + 0x8c:x} {a + 0x8c:x}
+    lui $1, %hi(puerta_n)
+    addiu $1, $1, %lo(puerta_n)
+    lw $24, 0($1)
+    andi $25, $24, 4
+    beq $25, $0, UR_{a:x}
+    sw $0, 0($1)
+    andi $24, $24, 3
+    andi $25, $24, 1
+    xor $25, $25, $21
+    lw $15, 4($1)
+    addiu $15, $15, 1
+    sw $15, 4($1)
+    beq $21, $0, UP_{a:x}
+    move $15, $25
+    j UQ_{a:x}
+    nop
+UP_{a:x}:
+    srl $24, $24, 1
+    xor $24, $24, $20
+    or $15, $15, $24
+UQ_{a:x}:
+    lw $24, 8($1)
+    addu $24, $24, $15
+    sw $24, 8($1)
+    lw $24, 12($1)
+    addu $24, $24, $21
+    sw $24, 12($1)
+UR_{a:x}:
+""" if VEP else ""}''')
 open(sys.argv[2], 'w', newline='\n').write(''.join(out)); print('tramos', len(out))

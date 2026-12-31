@@ -21,6 +21,8 @@ extern unsigned char me_local[];
 #include "snd_spu.h"
 typedef char me_state_ok[sizeof(spu_state) <= 0x57C0 ? 1 : -1];
 #define ME_AT (*(unsigned int *)(ME_LOCAL + 0x7FC0))      /* por dónde va en la cola de órdenes */
+#define REPARADOS (*(unsigned int *)(ME_LOCAL + 0x7FC4))   /* bloques que se decodificaron otra vez por llegar cambiados */
+#define ME_FALLAS (*(unsigned int *)(ME_LOCAL + 0x7FCC))
 #define spu_init me_spu_init
 #define spu_cache me_spu_cache
 #define spu_set_param me_spu_set_param
@@ -39,6 +41,7 @@ typedef char me_state_ok[sizeof(spu_state) <= 0x57C0 ? 1 : -1];
 #define spu_silence me_spu_silence
 #define spu_work me_spu_work
 #define snd_usec() 0ull
+#include "snd_me.h"
 #include "snd_spu.c"
 
 #if defined(ME_HILO) || defined(SND_HOST)
@@ -59,13 +62,37 @@ typedef char me_state_ok[sizeof(spu_state) <= 0x57C0 ? 1 : -1];
 #define DROP(p, n) CACHE_RANGE(0x19, p, n)      /* suelta sin bajar: lo escribió la CPU */
 #define FLUSH(p, n) CACHE_RANGE(0x1b, p, n)     /* baja y suelta */
 
+#ifdef VEME
+#ifdef ME_HILO
+#define PROPIA ((volatile unsigned int *)(ME_LOCAL + 0x70000))
+#define PROPIA_SIN PROPIA
+#else
+#define PROPIA ((volatile unsigned int *)0x80180000)
+#define PROPIA_SIN ((volatile unsigned int *)0xA0180000)
+#endif
+#define PATRON(i) ((i) * 0x9E3779B1u ^ 0x5A5A5A5Au)
+static __attribute__((noinline)) void ve_propia(volatile me_box *b) {      /* 64 KB, 1 KB por bloque; una vuelta con caché y otra sin */
+    unsigned int k = b->propia_n++, i = (k & 63) * 256;
+    for (unsigned int e = i + 256; i < e; i++) { unsigned int x = (k & 64 ? PROPIA_SIN : PROPIA)[i]; if (x != PATRON(i)) { b->propia_mal++; ve_ej(k & 64 ? 5 : 4, i * 4, x, PATRON(i)); PROPIA[i] = PATRON(i); } }
+    for (int v = 0; v < 48; v++) if (spu_v[v].state & 0x78 || spu_v[v].nax & 15 || spu_v[v].nax >= SPU_RAM_SIZE || spu_v[v].lsa >= SPU_RAM_SIZE) { b->estado_mal++; ve_ej(6, v, spu_v[v].state, spu_v[v].nax); }
+}
+#endif
+
 static __attribute__((noinline)) void me_load(volatile me_box *b) {
+#ifdef VEME
+    VE = b; b->ram_n = b->ram_mal = b->ram_dos = b->propia_n = b->propia_mal = b->estado_mal = b->ej_n = 0;
+    for (unsigned int i = 0; i < 0x4000; i++) PROPIA[i] = PATRON(i);
+#endif
     DROP(b->state, sizeof(spu_state));
     memcpy(&SPU_ST, b->state, sizeof(spu_state));
     DROP(SPU_ST.ram, RV_BASE);
     DROP(SPU_ST.ram + RV_BASE, SPU_RAM_SIZE - RV_BASE);
     memcpy(RV_RING, SPU_ST.ram + RV_BASE, SPU_RAM_SIZE - RV_BASE);
     memset(HOT, 0, sizeof *HOT);
+    REPARADOS = 0;
+#ifdef FALLA
+    ME_FALLAS = 0;
+#endif
     bell_init();
     spu_cache(ME_SLOTS, ME_SLOTS_SIZE);
 }
@@ -110,6 +137,9 @@ void me_step(volatile me_box *b) {
     int n = b->n;
     short *out = b->out;
     b->irq = spu_mix(lo, n);
+#ifdef VEME
+    ve_propia(b);
+#endif
     spu_up2(lo, out, n);
     FLUSH(out, n * 8);
     me_mirror *m = b->mirror;
@@ -123,6 +153,7 @@ void me_step(volatile me_box *b) {
     m->endx[1] = g_endx[1];
     FLUSH(m, sizeof *m);
     b->rv_mode = spu_rv_mode;
+    b->reparados = REPARADOS;
     b->ticks = TICKS();
 }
 
@@ -131,10 +162,16 @@ void me_step(volatile me_box *b) {
 #include <pspkernel.h>
 #define PAUSE() sceKernelDelayThread(100)
 #else
-#define PAUSE() do { for (int i_ = 0; i_ < 400; i_++) __asm__ volatile("nop"); } while (0)   /* unos µs sin tocar el bus */
+/* Mientras espera, repasa su memoria: leer una fila la renueva. 16 lecturas sin caché por vuelta; da la vuelta completa en unos milisegundos, también
+ * con el juego en pausa, cuando nadie más la toca. No usa el bus de la CPU. */
+#define PAUSE() do { for (int i_ = 0; i_ < 16; i_++) { (void)*(volatile unsigned int *)(0xA0010000 + repaso); repaso += 64; }                    \
+        if (repaso >= REPASA) repaso = 0; for (int i_ = 0; i_ < 200; i_++) __asm__ volatile("nop"); } while (0)
+#ifndef REPASA
+#define REPASA 0x1F0000
+#endif
 #endif
 void me_main(volatile me_box *b) {
-    unsigned int seq = b->done;
+    unsigned int seq = b->done, repaso = 0;
 #ifndef ME_HILO
     __asm__ volatile("ctc1 $0, $31");
 #endif

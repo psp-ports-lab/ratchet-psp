@@ -824,3 +824,128 @@ Faltaban dos dibujos propios del planeta 9 y se veía el vacío. `coladas()` hac
 - **`tira_fuera` en la VFPU:** la caja de cada tira se saca con `vmin`/`vmax` de tres ejes. Era el 6 % de la CPU en Batalia y el 7,6 % en Pokitaru. Decide igual que antes en 60.000 casos. Falta medirlo.
 - **Capas que no entraban en Pokitaru:** faltaban puntos, no tiras (piden unos 8.200 al cargar). `MAXTV` sube a 9.600 solo en ese planeta y ya no queda ninguna fuera.
 - En PPSSPP completan los 19 planetas con todo esto.
+
+## Ratchet se movía solo
+
+- **Causa: la palanca recostada.** Al empezar un planeta, la de esta consola se queda entre 156 y 183 hasta que se mueve por primera vez, y desde 160 el juego la toma como caminar a la derecha.
+  El port esperaba 12 s para tomarla como centro. Visto en `consola_v16` y `consola_v33`. Al soltarla durante el juego vuelve a menos de 30 del centro y no pasa.
+- **Arreglo (`palanca.h`):** la primera posición quieta por 0,4 s decide el centro. Mientras decide, Ratchet no camina. Después sigue la regla anterior, para no frenar a quien camina despacio. Al volver cerca de 128 se usa el centro de fábrica.
+- **Avisos que no eran fallas.** De los 50 `se mueve solo` de todas las sesiones, los que ocurren parado son el ascensor de Novalis (clase 726), la corriente del río (613, estado 37), los cables (74),
+  la llave lanzada tras reaparecer (15) y las muertes (3d, 77).
+
+## Velocidad de la lógica: huesos y puertas
+
+En los lugares pesados manda el paso: a 50 pasos por segundo se come entre 650 y 1.000 ms de cada segundo, y cada milisegundo que baja vale entre 2 y 4 FPS. Contando llamadas en PPSSPP:
+
+- **Huesos repetidos (`parches_log.py`, tramo H).** `get_moby_joint_matrices` calcula la matriz de un hueso cada vez que alguien la pide. En Batalia son hasta 170 por paso: las unas 100 piezas de las
+  naves (clases 441 a 465) preguntan dónde van, y son figuras rígidas. En Gaspar hacen lo mismo las de la clase 1184. El resultado solo depende de la clase, los dos cuadros, la mezcla y el hueso, así que
+  se guarda en `hueso_mem` (128 entradas). Se repite el 93 % de las veces en Batalia, el 97 % en Gaspar y entre el 25 y el 97 % en los demás.
+- **Cuándo no se guarda:** con piezas movidas a mano (0x60, 0x64), con una pose guardada (255) y en las escenas (modo de juego distinto de 0), donde los cuadros se leen del disco sobre la misma memoria.
+  Sin esa última regla salían diferencias en Clank y en la nave.
+- **Puertas de Quartu (tramo U).** Cada `swinging_door_update` recorría todos los objetos activos para ver si había un enemigo cerca: entre 13 y 16 % de la CPU en los peores lugares. Ahora la lista de
+  enemigos se arma una vez por paso (`puerta_mira`) y cada puerta mira solo esos, con su posición del momento.
+- **Mapa de choques (`copia`).** Las líneas que se escriben enteras en la memoria rápida se crean en la caché con `cache 0x18`, sin leerlas antes. Igual en 40.000 copias al azar.
+- **Comprobación.** Traducir con `VEHUESOS=1 VEPUERTA=1` y compilar con `MAS="-DVEHUESOS -DVEPUERTA"`: el juego calcula también lo suyo y anota las diferencias. En el recorrido, 0 distintos en más de
+  600.000 huesos y en 6.901 puertas.
+- En PPSSPP completan los 19 planetas. Falta medirlo en la consola (`work/listo_rec5`, con sus ELF en `work/elf_rec5`).
+
+## Cuarta medida en la PSP y el revivir sin fin
+
+- **Un paso más corto en los mismos lugares:** Gaspar de 11,9 a 10,1 ms, Batalia de 13,5 a 12,4 (solo los lugares sin muertes) y Quartu de 15,5 a 14,6. En el peor lugar de Quartu, de 22,6 a 19,9.
+- **El GE salió entre 30 y 50 % más lento por la opción Texturas.** El recorrido leía los ajustes del jugador, que pasó de Medias a Nítidas entre una medida y otra. Ahora el recorrido las fija en Medias.
+- **Lugares con 10 a 15 FPS y 70 ms de CPU en Batalia y Kalebo III:** el port revivía en cada paso. El recorrido se llevaba a Ratchet a otro lugar mientras moría por una caída (estado 0x77), ahí se guardaba
+  el punto de control y revivir volvía a matarlo. `log_punto_control` ya no guarda en ningún estado de muerte. Reproducido en PPSSPP con `-DVACIO=5` (sin el arreglo, `-DSINMUERTE`: 56 revividas; con él, 13).
+  Jugando, una caída normal revive bien con o sin el cambio.
+- **Lo que sigue:** `coll_line` es hasta el 20 % de la CPU en Veldin final. Con el contador de llamadas salen hasta 155 por paso, y 104 son de `probe_ground_height`, con líneas de 92 unidades hacia abajo;
+  un tercio son repetidas en el mismo paso.
+
+## Órdenes de sonido perdidas en las escenas
+
+Alguien reportó ruido de estática con mucha acción o al correr. En los registros de la PSP-2000 no hay cortes y casi no hay saturación, así que ese ruido **no está reproducido**. Al buscarlo aparecieron dos fallas reales:
+
+- **Colas desbordadas.** En las escenas el juego manda más de mil órdenes de volumen (9 y 33) entre dos tandas de sonido. En Gaspar se perdían 5406 por recorrido, y entre ellas podía ir la de parar un bucle. También se llenaba la cola del Media Engine y la CPU mezclaba el resto del nivel ("cola llena", en los cinco recorridos de la consola). Ahora `junta` deja solo la última orden de cada sonido o grupo, y `spu_set_param` no manda un volumen o tono que ya estaba puesto.
+- **Cola del Media Engine escrita por dos hilos.** El de música y el de efectos podían pisarse la cuenta. `snd_me_push` ahora corta las interrupciones mientras anota.
+
+Comprobado en PPSSPP con `-DCORRE` (corre, golpea, salta y dispara sin parar) en los niveles 0, 1, 8 y 15: 0 órdenes perdidas, ninguna cola llena y los dos mezcladores iguales en todos los bloques. Falta medirlo en la consola.
+
+Descartado: que el volumen cambie de golpe en cada tanda de 46 ms. Hay saltos en 1 a 3 % de los bordes y en 1 a 2 % de los puntos del medio.
+
+## El infobot del plomero de Novalis no abría el planeta
+
+En la consola: se paga, salen la escena, el video y la última escena, pero el planeta no aparece y la misión sigue pendiente. El personaje revisa, en su primer paso con el juego en modo 0, si el último renglón de la charla fue el 4. En la PS2 el video y la escena que sigue no dejan ningún paso en el medio; aquí el video se muestra fuera de `log_cuadro` y el mundo daba un paso antes de `sigue_dialogo`, así que el personaje daba la charla por acabada en el renglón 3.
+
+Ahora `sigue_dialogo` corre también al empezar el paso, antes de mover el mundo. Siete charlas del juego tienen un video con otra escena detrás (personajes 1, 3, 24, 36, 39, 55 y 56 de la tabla de charlas), y todas pasan por ahí. Prueba: `BASE="-DMENU " MAS="-DCHARLA=774" work/recorre.py 1` y `work/prueba_ch.py`; con `-DSINSEGUIR` vuelve la falla.
+
+## Estática: la memoria del Media Engine pierde bits
+
+Reporte de una PSP-3000: estática leve sin overclock y fuerte con overclock. En sus registros había voces que pasaban de largo su marca de fin y se quedaban sonando a volumen máximo, con la RAM intacta. En los recorridos de la PSP-2000 había unas pocas iguales.
+
+`-DVEME` lo midió en la PSP-2000 (`work/consola_rec6`):
+
+| Nivel | Lecturas de RAM, malas | Bloques decodificados, malos | Memoria propia que se relee cada 0,7 s |
+|---|---|---|---|
+| Kerwan (3) | 396 613, 0 | 210 298, 583 | 0 |
+| 9 | 341 861, 0 | 178 392, 444 | 0 |
+| 11 | 307 542, 0 | 143 519, 425 | 0 |
+
+Los errores son bits sueltos en los bloques ya decodificados, que viven en la memoria propia del Media Engine y pueden pasar mucho tiempo sin tocarse. Lo que se relee seguido no falla. La explicación más probable es que nadie refresca esa memoria desde que se quita el programa de Sony; no está comprobada por separado.
+
+Arreglo, en dos partes:
+
+- Mientras espera trabajo, el Media Engine lee toda su memoria a saltos de 64 bytes, sin caché. También corre con el juego en pausa.
+- Cada bloque decodificado lleva una suma (`suma_de`). Si no cuadra se decodifica otra vez de la RAM y se cuenta; `logica.txt` lo muestra como "bloques reparados".
+
+`-DFALLA=N` voltea un bit cada N lecturas para probarlo. En PPSSPP, con FALLA=300, Novalis salió igual a la CPU en todos los bloques; en Kerwan hubo un bloque distinto (diferencia máxima 198), que se atribuye a recalcular en el punto donde la muestra se repite, con otra historia del decodificador.
+
+Confirmado en la PSP-2000 (`work/consola_rec7`, mismos tres niveles): 0 bloques reparados, contra 583, 444 y 425 de antes. Como la suma no encontró nada que reparar, el repaso solo ya basta y respalda la explicación del refresco. En la misma visita, el infobot del plomero abrió el planeta 2 en la partida real. Falta una PSP-3000.
+
+Queda una "voz colgada" en el nivel 9 sin ningún dato dañado: es un sonido en su primera pasada, así que puede ser uno que el juego hizo más lento después de empezar y que `plazo` cortó antes de tiempo. Sin revisar.
+
+## Al volver a Novalis no se podía subir a la nave
+
+Visto en la consola: con Kerwan ya abierto, se carga una partida en Novalis y la nave no ofrece subir.
+
+El alcalde (clase 730, función 0x2fc140 en Novalis) esconde la nave en cada paso con 0x2a3650, que pone los bits 0 y 1 de `+0x34`, hasta que se habla con él; después de sus escenas 3 y 4 abre el planeta 3 y la muestra con 0x2a3680. Al cargar el nivel, el juego la muestra siempre (0x2a3560) y el alcalde decide. La memoria de Novalis que trae el port ya había corrido un paso con la charla pendiente, así que la nave venía escondida (bits 0x13). En la primera visita la soltaba el alcalde; al volver, con la charla hecha, nadie la soltaba.
+
+Ahora `log_nave_libre` la muestra al entrar al nivel. En los 19 niveles solo Novalis venía así; el nivel 14, el otro que la esconde (clase 684), trae la nave a la vista. Prueba: `BASE="-DMENU " MAS="-DSUBE" work/recorre.py 1` y `work/prueba_nave.py`, que carga una partida real; `-DNAVEPRESA` deja la falla. Con la charla sin hacer, la nave sigue escondida.
+
+## Volver a un planeta (`junto/regreso.h`)
+
+En la PS2, `InitLevel` (0x2422d8) lee las marcas guardadas del planeta antes de crear los objetos: no crea los ya hechos (tabla 0x14c290), crea otros cuando un grupo está vencido (0x14c150, copiado a 0x15fd08) y el resto decide en su primer paso si empieza abierto, vencido o hablado. El port parte de una memoria tomada 60 cuadros después y sin marcas, así que al volver casi todo quedaba como en la primera visita. La falla de la nave de Novalis era un caso de esto.
+
+Ahora cada `nivelN` lleva `regreso.bin`, con cada objeto como estaba justo antes de su primer paso. Lo arma `tools/regreso.py` con dos arranques simulados, el normal y otro en el que se crean todos los objetos. Al entrar con una partida, `log_regresa` aplica las reglas de `InitLevel`:
+
+1. Borra los que ya no están con la función del juego (0x24fba0) y pone los nuevos en sus lugares. Las variables salen de los huecos que dejan los borrados y, si no alcanza, del final de la memoria (hacia abajo desde 0x1ff0000), que nadie más usa. El puntero 0x160250 no sirve para eso: ahí arman su lista de dibujo las escenas y pisaban a los enemigos apenas terminaba la llegada.
+2. Rehace los que leen lo guardado, los nuevos y los que apuntan a alguien que cambió. Corrige enlaces y listas de grupos.
+   Un objeto con un puntero a otro borrado (las cajas apiladas, por ejemplo) también se rehace. Los lugares borrados quedan libres en el mismo cuadro (`+0x38` y `+0x3c` en cero). Si el rehecho pierde a un vecino que sigue vivo, se le devuelve después del primer paso.
+3. Da el primer paso solo a los rehechos.
+
+Tarda unos 30 ms en PPSSPP con una partida real de Novalis. Comparado en el simulador con un arranque de verdad (240 cuadros) con todas las marcas, con marcas al azar y sin marcas: ningún nivel se cae. Con marcas al azar quedan distintos entre 0 y 75 objetos por nivel, casi todos por los bits de visibilidad. Sin marcas la primera visita no cambia más que eso.
+
+Con la partida real de prueba, Aridia y Kerwan quedan iguales a la PS2 y en Novalis difieren 3 objetos de 727.
+
+Prueba: `work/marcas.sh medio|vacio|todo niveles` y `-DVUELVE` en el recorrido.
+
+## Punto de control que mata
+
+Con el jugador automático, en Quartu se guardó un punto en un lugar donde Ratchet moría apenas revivía y no se salía más. Si muere tres veces seguidas a menos de 100 pasos de revivir, ahora se vuelve a la entrada del planeta con lo ya guardado.
+
+Al volver a leer el planeta, la escena de llegada se quedaba esperando su voz para siempre: `snd_reinicia` solo dejaba un aviso y el hilo de la música lo atendía tarde, cuando la escena ya había pedido la pista, y la cortaba. Ahora corta en el momento y espera a que los canales queden libres.
+
+Además del punto normal, se guarda uno apenas se consigue un arma o un aparato (`log_punto_pide`) y al abrirse un planeta. Antes, si se moría antes del siguiente punto, se perdía. Prueba: `-DMUERE=2500 -DENSAYO=ENSAYO_ARMA`.
+
+## Jugador automático (`junto/bot.h`)
+
+Recorrido con `-DBOTS=lugares`: camina con la palanca hacia el objeto más cercano que no visitó, salta si se traba, golpea, dispara, habla con triángulo y al final muere dos veces. Si no llega en 8 segundos, se lo lleva de un salto y lo cuenta. `-DBOTS_PASOS=12` da doce pasos por imagen y sirve solo en la PC. Si se abre la tienda o un menú, compra una vez y sale. Se corre con `work/bots.py carpeta segundos hilos niveles`.
+
+Para saber dónde da vueltas un juego trabado en PPSSPP, `work/cazapc.sh nivel mínimo` tapa las funciones traducidas con una escritura imposible cuando el registro se detiene: la pantalla de error del emulador muestra la dirección. `-DVIGILASEC` avisa si un objeto usa una animación que su modelo no tiene.
+
+Resultado para la 0.1.4 en PPSSPP: los 19 planetas en primera visita y los 19 como si se volviera a ellos, sin cierres ni cuelgues con el código final. Un cierre anterior en Eudora, con el jugador automático fuera del mapa, no se repitió.
+
+Charlas con video en medio probadas con `-DCHARLA=clase`: Novalis 774, Eudora 1190, Rilgar 919 y Kalebo 924. Las tres últimas abren su planeta. En Kerwan (914) el personaje pide otra cosa antes y el video no salió. `work/charlas.py` lista los personajes con video o escena.
+
+No termina misiones que piden un aparato concreto ni pasa las carreras.
+
+## Apertura
+
+`inicio.txt` guarda cada apertura en vez de borrarse, y `junto.txt` y `logica.txt` conservan la anterior con `_ant`. El video del comienzo ya no intenta usar el segundo procesador, que en la PSP-2000 siempre fallaba. La lectura de los dibujos se reintenta. En la PSP a veces se cerraba al abrir y no hay causa confirmada.

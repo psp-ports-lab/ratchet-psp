@@ -79,6 +79,9 @@ static void xt_pagina(void)
     anota("pagina PSP: %d paginas, %d listas, usa %u de 2048 bytes", np, hechas, (unsigned)(w - xp_val));
 }
 static void op_aplica(void) { dib_nit = aj.nit = aj.op[OP_TEX]; dib_rend = aj.rend = aj.op[OP_REND]; dib_grande = aj.op[OP_MARCADOR]; dib_ver = aj.op[OP_VER]; log_mando_modo = aj.op[OP_MANDO]; op_cuadros = aj.op[OP_CUADROS];
+#ifdef RECORRE      /* las medidas se comparan siempre con las mismas opciones, sin importar las del jugador */
+    dib_nit = 1; dib_rend = 1; dib_ver = 0;
+#endif
 #ifdef CUADROS
     op_cuadros = CUADROS;      /* prueba */
 #endif

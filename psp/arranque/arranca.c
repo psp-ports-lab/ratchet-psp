@@ -1,7 +1,8 @@
 /* Corre en la PC el arranque del propio juego, desde el disco, con el intérprete de psp/logica. Deja la memoria con la que empieza cada nivel:
  * los 32 MB, la memoria rápida y los programas de VU0. No usa BIOS ni emulador: lo que el juego le pide al sistema (disco, hilos, semáforos,
  * procesador de sonido, imagen) se contesta aquí.
- *   arranca disco.iso programa.elf nivel salida   -> salida.mem (RAM + memoria rápida), salida.vum, salida.alijo */
+ *   arranca disco.iso programa.elf nivel salida   -> salida.mem (RAM + memoria rápida), salida.vum, salida.alijo
+ * Con CAPTURA=1 deja además salida.cap (ver captura.h). */
 #define ARRANQUE
 #define main main_interprete
 #define entra entra_interprete
@@ -41,6 +42,7 @@ static u32 sys_(u32 n)
     case 4: muere("el programa termina", W(4)); return 0;
     default: { static u8 ya[256]; if (!ya[n & 255]++) di("sistema %d pc=%x ra=%x", (int)n, pc, W(31)); return 0; } }
 }
+#include "captura.h"
 #include "respuestas.h"
 static void corre2(u32 f, u32 fin)
 {
@@ -49,6 +51,7 @@ static void corre2(u32 f, u32 fin)
         if (pc >= RAM || pc & 3) muere("pc", pc);
         if (cuenta > tope) { for (int i = 0; i < 64; i++) fprintf(stderr, "%x ", ult[(iu + i) & 63]); muere("no termina", 0); }
         if (cuenta >= sig && np < 1) { sig = cuenta + 6000000; np++; vsync(); np--; }
+        if (init_pc) rg_mira(pc, *(u32 *)(ram + pc));
         u32 at = pc, op = *(u32 *)(ram + at), dst = 0; cuenta++; if (op == 0x0000000c) { u32 n = W(3); SG(2) = (s32)sys_(n); pc = at + 4; continue; }
         if (op >> 26 == 16 && (op >> 21 & 31) == 0) { u32 t = op >> 16 & 31, d = op >> 11 & 31; S32(t, d == 9 ? (u32)cuenta : d == 12 ? 0x70020c11 | eie << 16 : 0); r[0].d[0] = 0; pc = at + 4; continue; }
         if (op >> 26 == 16) { if (op == 0x42000038) eie = 1; if (op == 0x42000039) eie = 0; pc = at + 4; continue; }
@@ -66,9 +69,11 @@ int main(int c, char **v)
 {
     if (c < 5) { fprintf(stderr, "arranca disco.iso programa.elf nivel salida\n"); return 1; }
     iso = fopen(v[1], "rb"); FILE *f = fopen(v[2], "rb"); if (!iso || !f) { fprintf(stderr, "no abro el disco o el programa\n"); return 1; } nivel = atoi(v[3]); sal = v[4]; ver = getenv("VER") != 0; if (getenv("TOPE")) tope = strtoull(getenv("TOPE"), 0, 10) * 1000000ull;
+    if (getenv("CAPTURA")) { BASE_M = 0x160058; fuerza = getenv("FUERZA") != 0; init_pc = strtoul(getenv("INIT"), 0, 16); paso_pc = strtoul(getenv("PASO"), 0, 16); pide_pc = strtoul(getenv("PIDE"), 0, 16); }
     ram = _aligned_malloc(RAM, 16); memset(ram, 0, RAM); u32 h[13]; fread(h, 4, 13, f); u32 n = h[11] & 0xffff;
     for (u32 i = 0; i < n; i++) { u32 p[8]; fseek(f, h[7] + i * 32, SEEK_SET); fread(p, 4, 8, f); if (p[0] != 1 || !p[4]) continue; fseek(f, p[1], SEEK_SET); fread(ram + p[2], 1, p[4], f); di("programa %x + %x", p[2], p[4]); } fclose(f);
     atexit(vuelca); visto = calloc(RAM / 4, 4); fesetround(FE_TOWARDZERO); vf[0].f[3] = 1; W(28) = GP; W(29) = PILA; corre2(h[6], 0xff0);
+    if (init_pc) { rg_captura(); if (fuerza) return 0; }
     char z[600]; snprintf(z, 600, "%s.mem", sal); f = fopen(z, "wb"); fwrite(ram, 1, RAM, f); fwrite(spr, 1, 16384, f); fclose(f); snprintf(z, 600, "%s.vum", sal); f = fopen(z, "wb"); fwrite(vumic, 1, 4096, f); fclose(f); snprintf(z, 600, "%s.alijo", sal); f = fopen(z, "wb"); { u32 t = tabla_alijo(), a = 0, z = 0; for (int i = 0; i < 64 && t; i++) if (E32(t + i * 16 + 4)) { u32 x = E32(t + i * 16), y = x + E32(t + i * 16 + 4) * 16; if (!a) a = x; if (y > z) z = y; } if (z > a) fwrite(alijo + a, 1, z - a, f); } fclose(f);
     printf("nivel %d: %llu millones de instrucciones, %u imágenes%s\n", nivel, (unsigned long long)(cuenta / 1000000), vsync_n, listo ? "" : " (SIN LLEGAR)"); return !listo;
 }

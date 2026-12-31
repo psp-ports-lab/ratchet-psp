@@ -17,6 +17,8 @@ extern char reg_dir[200]; void rec_sale(const char *por);
 #else
 #define reg_dir dir
 #endif
+/* El registro anterior se conserva como X_ant.txt: si el juego se cierra al abrir, volver a abrirlo no borra lo que pasó. */
+static inline void reg_guarda(const char *q) { char z[270]; int l = strlen(q); if (l < 5 || l > 256) return; memcpy(z, q, l - 4); strcpy(z + l - 4, "_ant.txt"); sceIoRemove(z); sceIoRename(q, z); sceIoRemove(q); }
 void dib_inicia(const char *dir); int dib_nivel(const char *nombre); void dib_texturas(int si); void dib_cielo(int tarde); void dib_orden(int si); void dib_repara(int forzar); void dib_color(int bits); void dib_texto(int k, const char *t); void dib_arma(int k); void dib_manda(int k); void dib_espera(void); void dib_muestra(int k); void dib_foto(const char *nombre, int k);
 #define MAXC 200
 typedef struct { float p[4][3], uv[4][2]; u32 c[4]; u8 tex, mez, fijo, cero; } Cuadro; extern Cuadro log_cuadros[MAXC];
@@ -31,7 +33,7 @@ typedef struct { float p[4][3], uv[4][2]; u32 c[4]; u8 tex, mez, fijo, cero; } C
 typedef struct { float u, v; u32 c; float x, y, z; } VTira; typedef struct { short ini, n; u8 tex, mez, fijo, cero; } Tira; extern VTira log_tv[MAXTV]; extern Tira log_ti[MAXTI]; extern int log_nti, log_ntv, log_ti_falta;
  extern int log_ncuadros; void log_efectos(void); void log_mano(int paso); int log_bombas(void); u32 log_tiempo(void); void log_pierde(void); void log_solo(int lx, int ly, u32 botones);
 extern u8 *const log_ram; extern int log_video, log_viaje;      /* pedidos del juego: ver un video, subir a la nave */
-int dib_tiene(int clase); void log_punto_datos(u8 **d, u32 *n, u32 *cab), log_punto_pone(const u32 *cab); void dib_uso_parejo(void); void dib_pon(const u16 *m); int log_escena_prueba(int n), log_fundido_escena(void); void log_nave(void); void log_prueba_f(int q), log_llegada(void), log_planetas(int nivel), log_tarjeta(void), log_tarjeta_lee(s32 *q), log_tarjeta_pon(const s32 *q), log_autoguarda(int nivel), log_titulo(int si); int dib_uso(int guarda); u8 *dib_presta(u32 *tam), *dib_otra(void);
+int dib_tiene(int clase); void log_punto_datos(u8 **d, u32 *n, u32 *cab), log_punto_pone(const u32 *cab); void dib_uso_parejo(void); void dib_pon(const u16 *m); int log_escena_prueba(int n), log_fundido_escena(void); void log_nave(void); void log_nave_libre(void), log_regresa(u8 *mem, u32 tam); void log_prueba_f(int q), log_llegada(void), log_planetas(int nivel), log_tarjeta(void), log_tarjeta_lee(s32 *q), log_tarjeta_pon(const s32 *q), log_autoguarda(int nivel), log_titulo(int si); int dib_uso(int guarda); u8 *dib_presta(u32 *tam), *dib_otra(void);
 typedef struct { int item, bala, precio, hay, max; } Fila; extern u32 log_tienda, log_dialogo; int log_filas(Fila *f, int todo), log_compra(const Fila *f); void log_cierra_tienda(void), log_elige(int item); int log_nuevo(void); u32 log_nombre(int item); const char *dib_txt(u32 id);
 typedef struct { int modo, sel, n; Fila f[40]; const char *dice; } Menu; extern Menu dib_menu;      /* 1 tienda, 2 armas y aparatos */
 typedef struct { int integrado, vida, vida_max, tornillos, bombas, balas, arma, antes, gira, fps, pausa, opcion, fin, tiempo, muertes, negro, aviso_t; float fps_v; const char *aviso; } Marcador; extern Marcador dib_m; extern int dib_pila, dib_nota_t; extern char dib_nota[64]; extern int dib_rend, dib_nit, dib_grande, dib_ver, log_mando_modo, op_cuadros; void log_botones(u32 b, float *rx, float *ry, u32 *sal), log_camara_sigue(float x, float y, float *rx, float ry, u32 b); int log_en_mapa(void); void *dib_aparta(u32 n);

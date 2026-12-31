@@ -13,6 +13,7 @@
 #include <stdarg.h>
 #ifdef SND_HOST
 typedef signed char s8; typedef short s16; typedef int s32; typedef unsigned char u8; typedef unsigned short u16; typedef unsigned u32;
+#define sceKernelDelayThread(x) ((void)(x))
 #else
 #include <pspkernel.h>
 #include <pspaudio.h>
@@ -177,11 +178,10 @@ static int cinta_lee(int c, int mitad, int (*lee)(u32 pos, void *a, int n))
     int fin = n < (int)sizeof b; if (fin) { memset(b + n, 0, sizeof b - n); b[n + 1] = 1; for (int i = n + 16; i < (int)sizeof b; i += 16) b[i + 1] = 1; } if (!mitad) b[1] |= 4; else if (!fin) b[sizeof b - 15] = 3;
     spu_write(cinta_dir(c) + mitad * (ANILLO / 2), b, sizeof b); t->mitad = mitad; return 1;
 }
-static volatile int otra, inicial, vista84; static u32 suma0;      /* inicial: 1 falta poner la primera pista, 2 sonando, 0 el juego ya la paró */ static u32 suma(void) { const u32 *p = (const u32 *)(spu_st.ram + base), *z = (const u32 *)(spu_st.ram + cinta_ini()); u32 s = 0; for (; p < z; p++) s = (s << 1 | s >> 31) ^ *p; return s; }
+static volatile int inicial, vista84; static u32 suma0;      /* inicial: 1 falta poner la primera pista, 2 sonando, 0 el juego ya la paró */ static u32 suma(void) { const u32 *p = (const u32 *)(spu_st.ram + base), *z = (const u32 *)(spu_st.ram + cinta_ini()); u32 s = 0; for (; p < z; p++) s = (s << 1 | s >> 31) ^ *p; return s; }
 static void cintas(int (*lee)(u32, void *, int))      /* en su propio hilo: la tarjeta puede tardar */
 {
     if (revisa) { revisa = 0; static int n; if (n++ < 3) psp_log("memoria de sonidos: %s", suma() == suma0 ? "intacta" : "CAMBIADA"); }
-    if (otra) { otra = 0; for (int c = 0; c < NS; c++) if (C[c].est) C[c].est = 4; inicial = 1; }
     if (inicial == 1 && !C[0].est && !pausa) { inicial = 2; cinta_pide(0, P[0].sector, 1024, 1, 0, 1); }
     for (int c = 0; c < NS; c++) { Cinta *t = C + c; int v = VOZ_S + c;
         if (t->est == 4) { spu_set_switch(ENT(1, 0, 0x16), 1 << (v - 24)); reg(v, 0, 0); reg(v, 1, 0); if (t->est == 4) t->est = 0; continue; }
@@ -199,7 +199,17 @@ static int cinta_pide(int c, u32 sector, int vol, int grupo, int pausada, int pr
     { const Pista *o = pista_de(c, sector); C[c].p = o ? o : &nada; C[c].sig = primera && nP > 1 ? P + 1 : 0; C[c].bucle = primera; C[c].vol = vol; C[c].grupo = grupo; C[c].pausa = pausada; C[c].leido = 0; if (!(++series & 0xffff)) series++; C[c].serie = primera ? 0 : series & 0xffff; C[c].est = 1; return 0x04000000 | C[c].serie << 8 | c; }
 }
 /* ---- lado del juego ---- */
-static int perdidas; static int encola(int op, int h, int m, int v, int p, int pm, int pb) { u32 e = qe; if (e - ql >= 1024) { perdidas++; return 0; } Q[e & 1023].op = op; Q[e & 1023].h = h; Q[e & 1023].m = m; Q[e & 1023].v = v; Q[e & 1023].p = p; Q[e & 1023].pm = pm; Q[e & 1023].pb = pb; __asm__ volatile("" ::: "memory"); qe = e + 1; return 1; }
+/* En las escenas el juego manda más de mil órdenes de volumen entre dos tandas de sonido, y casi todas repiten la anterior. Solo cuenta la
+ * última de cada sonido o grupo: si la anterior sigue sin leer se cambia ahí mismo. Si el hilo de sonido la leyó mientras tanto, va una nueva. */
+static u32 pend[4][NM];
+static int junta(int op, int h, int m, int v, int p, int pm, int pb)
+{
+    int k = op == 9 ? 0 : op == 21 ? 1 : op == 33 ? 2 : op == 34 ? 3 : -1, i = h & 255; if (k < 0 || i >= NM) return 0;
+    u32 x = pend[k][i]; if (x && x - 1 - ql < qe - ql) { volatile __typeof__(Q[0]) *q = Q + (x - 1 & 1023);
+        if (q->op == op && q->h == h) { if (op != 33 || m & 1) q->v = v; if (m & 6) q->p = p; if (m & 8) q->pm = pm; if (m & 16) q->pb = pb; q->m |= m; __asm__ volatile("" ::: "memory"); if (x - 1 - ql < qe - ql) return 1; } }
+    pend[k][i] = qe + 1; return 0;
+}
+static int perdidas; static int encola(int op, int h, int m, int v, int p, int pm, int pb) { if (junta(op, h, m, v, p, pm, pb)) return 1; u32 e = qe; if (e - ql >= 1024) { perdidas++; return 0; } Q[e & 1023].op = op; Q[e & 1023].h = h; Q[e & 1023].m = m; Q[e & 1023].v = v; Q[e & 1023].p = p; Q[e & 1023].pm = pm; Q[e & 1023].pb = pb; __asm__ volatile("" ::: "memory"); qe = e + 1; return 1; }
 static Son *de(int h) { int i = h & 255; return h >> 24 == 5 && i < NM && S[i].est && S[i].serie == (h >> 8 & 0xffff) ? S + i : 0; }
 /* La música que ya sonaba en la copia de memoria tiene un número del controlador original: es el canal 0 mientras el juego no la pare. */
 static Cinta *cinta(int h) { if ((h & 0xff000000) == (int)0x84000000) { if (inicial) vista84 = 1; return inicial ? C : 0; }
@@ -236,7 +246,13 @@ unsigned snd_orden(int o, const int *a, int bytes)
 }
 void snd_calla(void) { for (int i = 0; i < NM; i++) if (S[i].est && S[i].serie) encola(21, 5 << 24 | S[i].serie << 8 | i, 0, 0, 0, 0, 0); if (C[HABLA].est) C[HABLA].est = 4; }
 void snd_pausa(int si) { pausa = si; }
-void snd_reinicia(void) { if (listo) otra = 1, vista84 = 0; pausa = 0; }
+/* Se corta aquí mismo y se espera a que el hilo de la música lo haga. Si solo se dejara un aviso, el hilo lo leería cuando la escena de llegada ya
+ * pidió su voz, la cortaría, y el juego la espera para siempre. */
+void snd_reinicia(void)
+{
+    if (listo) { inicial = 0; for (int i = 0; i < 100; i++) { int hay = 0; for (int c = 0; c < NS; c++) if (C[c].est) C[c].est = 4, hay = 1; if (!hay) break; sceKernelDelayThread(5000); } vista84 = 0; inicial = 1; }
+    pausa = 0;
+}
 static void ordenes(void)
 {
     while (ql != qe) { volatile __typeof__(Q[0]) *q = Q + (ql & 1023); Son *s = de(q->h);

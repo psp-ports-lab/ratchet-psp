@@ -27,6 +27,7 @@ static char dir[200];
 char reg_dir[200];
 #endif
 #include "registro.h"
+#include "palanca.h"
 static void apunta(const char *fmt, ...) { char t[256]; va_list a; va_start(a, fmt); int n = vsnprintf(t, sizeof t - 1, fmt, a); va_end(a); if (n > (int)sizeof t - 2) n = sizeof t - 2; t[n++] = '\n'; reg_escribe(0, t, n); }
 static int cmp(const void *a, const void *b) { u32 x = *(u32 *)a, y = *(u32 *)b; return x < y ? -1 : x > y; }
 enum { TOTAL, LOGICA, ARMAR, POSES, GE, ESPERA, NM };
@@ -107,6 +108,9 @@ static void juega(const char *inicio)
         sceCtrlPeekBufferPositive(&p, 1);
 #ifdef RECORRE
         rec_botones(&p, menu_ps2, k);
+#ifdef BOTS      /* el jugador automático en la tienda y los menús: compra una vez y sale */
+        { static int nm; if (!menu_ps2) nm = 0; else if (++nm > 100 && nm % 40 < 4) p.Buttons |= nm < 200 || nm > 1500 && nm / 40 & 1 ? PSP_CTRL_CROSS : PSP_CTRL_TRIANGLE; }
+#endif
 #endif
 #ifdef PRUEBAF
         if (PRUEBAF == 4 && !menu_ps2 && pasos >= PASOF + 300 && pasos < PASOF + 310) p.Buttons |= PSP_CTRL_TRIANGLE;      /* abre la tienda como el jugador */
@@ -170,13 +174,7 @@ static void juega(const char *inicio)
         static int espera_menu; if (espera_menu) { espera_menu = 0; if (log_menu_solo()) { menu_ps2 = 1; pri = 1; reg_vacia(); } }
 #endif
         int quieto = dib_m.pausa || dib_m.fin || dib_menu.modo || menu_ps2, corre = 0; snd_pausa(dib_m.pausa || dib_menu.modo); snd_me_frame(1); if (desperto) { desperto = 0; snd_me_resume(); apunta("desperto de la suspension"); tras_dormir = 1; ant = ~0u; dib_repara(1); } else dib_repara(0); if (dib_m.negro > 0 && !quieto) dib_m.negro -= 17;
-        /* La palanca de muchas PSP no vuelve al centro después de usarla. Si se queda quieta cerca de él por 3 segundos, ese punto pasa a ser el centro;
-         * más lejos hacen falta 12, porque 3 también los aguanta un pulgar que camina despacio y Ratchet se frenaba a mitad de camino;
-         * a menos de 30 no hace falta, lo cubre la zona muerta, y correr el centro le quitaba recorrido a ese lado; al volver a pasar por el centro de fábrica se olvida. Lo anota para saber si era eso lo que hacía caminar solo a Ratchet. */
-        static int px, py, cx = 128, cy = 128, nc; static u32 tq; int lx = p.Lx, ly = p.Ly; u32 ahora = us();
-        if (abs(lx - px) > 2 || abs(ly - py) > 2) { px = lx; py = ly; tq = ahora; }
-        if (abs(lx - 128) < 20 && abs(ly - 128) < 20) cx = cy = 128;
-        else if (hypotf(lx - 128, ly - 128) >= 30 && ahora - tq > (hypotf(lx - 128, ly - 128) < 40 ? 3000000u : 12000000u) && hypotf(lx - 128, ly - 128) < 75 && (abs(lx - cx) > 4 || abs(ly - cy) > 4)) { cx = lx; cy = ly; if (nc++ < 40) apunta("palanca quieta en %d %d: se toma como centro", lx, ly); }
+        static Palanca pal; static int nc; int lx = p.Lx, ly = p.Ly; u32 ahora = us(); if (palanca_centro(&pal, lx, ly, ahora) && nc++ < 40) apunta("palanca quieta en %d %d: se toma como centro", lx, ly); int cx = pal.cx, cy = pal.cy;
         { static u32 tl; if (ahora - tl > 5000000) { tl = ahora; apunta("palanca %d %d, botones %04x", lx, ly, (unsigned)(p.Buttons & 0xffff)); } }
         /* El juego tiene dos marchas: con menos de ~0,8 Ratchet va en puntitas, seis veces más lento, y desde ahí corre. La palanca de la PSP es corta y se quedaba
          * en la lenta sin querer. Zona muerta de 32, puntitas hasta 50 y a fondo desde 58 (de 127). La dirección no cambia. */
@@ -197,7 +195,16 @@ static void juega(const char *inicio)
         if (tarde >= 20000 && act < 3) { act++; tarde -= 20000; }
 #endif
 #endif
+#ifdef BOTS_PASOS      /* jugador automático en la PC: muchos pasos por imagen, sin esperar */
+        act = BOTS_PASOS;
+#endif
         u32 a = us(), l = 0; for (int j = 0; j < act && !quieto; j++) { corre++;
+#ifdef CHARLA      /* prueba: se para junto al personaje de esa clase, con tornillos, y pulsa triángulo; -DSINSEGUIR deja la falla para comparar */
+            { extern void log_charla(int, u32 *); log_charla(CHARLA, &b); }
+#endif
+#ifdef SUBE      /* prueba: intenta subir a la nave; -DNAVEPRESA deja la falla para comparar */
+            { extern void log_sube(u32 *); log_sube(&b); }
+#endif
 #ifdef CAZA
             log_caza(&x, &y, &b); rx = ry = 0;
 #endif
@@ -226,8 +233,10 @@ static void juega(const char *inicio)
 #ifdef LUGAR      /* prueba: empieza en otro lugar del nivel; con SINVIDA lo deja sin vida cada tantos pasos */
             log_lugar(pasos);
 #endif
+#define ENSAYO_VIAJE { { -1500, 8 } }
+#define ENSAYO_ARMA { { -1500, 6 }, { -2000, 7 }, { -2700, 7 } }      /* consigue un arma, muere y mira si la tiene */
 #ifdef ENSAYO       /* prueba: pide cosas en ciertos pasos: 1 fin del nivel, 2 nave, 3 un video, 4 guardar y salir. Solo la primera vez que entra a la partida (paso < 0: también al continuar) */
-            { static const struct { int paso, que; } PI[] = ENSAYO; for (u32 i = 0; i < sizeof PI / sizeof *PI; i++) if (pasos == abs(PI[i].paso) && (PI[i].paso < 0 || !ord.punto)) { apunta("prueba: pide %d", PI[i].que); if (PI[i].que == 1) pide_fin = 1; if (PI[i].que == 2) log_viaje = 1; if (PI[i].que == 3) log_video = 24; if (PI[i].que == 5) { *(u32 *)(log_ram + 0x15ee98) = 9000; log_tienda = 0x100; } if (PI[i].que == 4) { log_punto_control(1); guarda(pasos, 1); sale(ORD_MENU, NIVEL); } } }
+            { static const struct { int paso, que; } PI[] = ENSAYO; for (u32 i = 0; i < sizeof PI / sizeof *PI; i++) if (pasos == abs(PI[i].paso) && (PI[i].paso < 0 || !ord.punto)) { apunta("prueba: pide %d", PI[i].que); if (PI[i].que == 1) pide_fin = 1; if (PI[i].que == 2) log_viaje = 1; if (PI[i].que == 3) log_video = 24; if (PI[i].que == 5) { *(u32 *)(log_ram + 0x15ee98) = 9000; log_tienda = 0x100; } if (PI[i].que == 6) { extern void log_da(int); log_da(11); } if (PI[i].que == 8) log_viaje_a = 2; if (PI[i].que == 7) apunta("prueba: tiene el arma %d", log_ram[0x13d5c8 + 11]); if (PI[i].que == 4) { log_punto_control(1); guarda(pasos, 1); sale(ORD_MENU, NIVEL); } } }
 #endif
 #ifndef REV0
 #define REV0 0
@@ -276,12 +285,14 @@ static void juega(const char *inicio)
 #endif
             if (q == 3 && integrado) { log_ram[0x13de60 + NIVEL] = 2; log_ram[0x13de48 + 1] = 1; log_punto_control(1); apunta("fin del nivel"); guarda(pasos, 1); sale(ORD_VIAJE, NIVEL + 1); }
             if (q == 3) { dib_m.fin = 1; dib_m.tiempo = pasos / 50; const float *h = log_heroe(); apunta("FINAL: %d s, %d tornillos, %d muertes, heroe %.1f %.1f %.1f", dib_m.tiempo, dib_m.tornillos, dib_m.muertes, h[0], h[1], h[2]); reg_vacia(); break; }
-            if (q) { { const float *h = log_heroe(); apunta("en %.1f %.1f %.1f, vida %d", h[0], h[1], h[2], dib_m.vida); } apunta(q == 1 ? "murio: vuelve al punto de control" : "funcion sin traducir: vuelve al punto de control"); if (q == 1) dib_m.muertes++; u32 v = us(); snd_calla(); log_vuelve(); apunta("  revive en %.1f ms", (us() - v) / 1000.f); dib_m.negro = 255; pri = 1;
+            if (q) { { const float *h = log_heroe(); apunta("en %.1f %.1f %.1f, vida %d", h[0], h[1], h[2], dib_m.vida); } apunta(q == 1 ? "murio: vuelve al punto de control" : "funcion sin traducir: vuelve al punto de control"); if (q == 1) dib_m.muertes++;
+                { static int ult, seg; if (pasos < ult || pasos - ult > 100) seg = 0; ult = pasos; if (++seg >= 3) { seg = ult = 0; apunta("el punto de control no sirve, muere al revivir: vuelve a la entrada del planeta"); saca = 1; } }
+                u32 v = us(); snd_calla(); log_vuelve(); apunta("  revive en %.1f ms", (us() - v) / 1000.f); dib_m.negro = 255; pri = 1;
 #ifdef CAZA
                 log_reini();
 #endif
                 break; }
-            if (log_punto_control(0)) { dib_m.aviso = "Punto de control"; dib_m.aviso_t = 60; guarda(pasos, 0); }
+            { int g = log_punto_control(0); if (g == 1) { dib_m.aviso = "Punto de control"; dib_m.aviso_t = 60; } if (g) guarda(pasos, 0); }
 #ifdef MENU
             if (log_viaje) { log_viaje = 0; reg_vacia(); log_menu_abre(14); menu_ps2 = 1; pri = 1; break; }      /* 14: elegir el planeta, en la pantalla del juego */
 #endif
@@ -291,7 +302,7 @@ static void juega(const char *inicio)
                 if (log_menu_pendiente()) { reg_vacia(); log_menu_abre(0); menu_ps2 = 1; pri = 1; }
 #endif
                 break; }
-            { int c = log_nuevo(); if (c) { static char t[80]; const char *s = dib_txt(log_nombre(c)); if (s) { snprintf(t, sizeof t, "¡Tienes: %s!", s); dib_m.aviso = t; dib_m.aviso_t = 200; } } }
+            { extern int log_punto_pide; int c = log_nuevo(); if (c) { log_punto_pide = 1; static char t[80]; const char *s = dib_txt(log_nombre(c)); if (s) { snprintf(t, sizeof t, "¡Tienes: %s!", s); dib_m.aviso = t; dib_m.aviso_t = 200; } } }
             { static u8 ab[20]; static int ya; const u8 *o = log_ram + 0x13de48; if (ya && memcmp(ab, o, 20)) for (int i = 0; i < 19; i++) if (o[i] && !ab[i]) { static char t[64]; snprintf(t, sizeof t, "¡Nuevo destino: %s!", NOMN[i]); dib_m.aviso = t; dib_m.aviso_t = 200; if (integrado && dib_m.vida > 0 && !gu_ocupado) { log_punto_control(1); guarda(pasos, 0); } apunta("se abre el planeta %d", i); } memcpy(ab, o, 20); ya = 1; } }
 #ifdef MENU
         if (!menu_ps2 && log_modo() == 4) { menu_ps2 = 3; pri = 1; reg_vacia(); dib_m.negro = 0; }
@@ -341,6 +352,9 @@ static void juega(const char *inicio)
         }
 #endif
 #ifndef ROBOT
+#ifdef BOTS_PASOS
+        if (act > 2) act = 2;
+#endif
         u32 cpu = us() - a - (d - e); if (corre) log1 += (l / (float)corre - log1) * .25f; otros += (cpu - l - otros) * .25f; s[0] += ge; if (cpu > peor) peor = cpu; uso[act]++; int hecho = act;
 #ifdef RECORRE
         rec_cuadro(l, cpu, ge, corre);
@@ -369,7 +383,7 @@ int main(int c, char **v)
 #ifdef RECORRE
     strcpy(reg_dir, dir); { char *z = strstr(dir, "REC/"); if (z) memmove(z, z + 3, strlen(z + 3) + 1); } rec_empieza();
 #endif
-    scePowerSetClockFrequency(333, 333, 166); snprintf(q, sizeof q, "%sjunto.txt", reg_dir); sceIoRemove(q); apunta("arranca en %s, memoria libre %u KB", dir, (unsigned)sceKernelTotalFreeMemSize() >> 10);
+    scePowerSetClockFrequency(333, 333, 166); snprintf(q, sizeof q, "%sjunto.txt", reg_dir); reg_guarda(q); apunta("arranca en %s, memoria libre %u KB", dir, (unsigned)sceKernelTotalFreeMemSize() >> 10);
 #ifndef EXPLORA
     log_inicia(dir); apunta("memoria del juego lista");      /* primero: instala el registro de caidas */
 #endif

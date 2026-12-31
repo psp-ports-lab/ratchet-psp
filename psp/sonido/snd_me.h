@@ -33,8 +33,12 @@ typedef struct {
     short *out;                                 /* n * 2 muestras estéreo; con caché del lado del ME, que la baja */
     void *state;                                /* ME_LOAD: copia del estado */
     me_mirror *mirror;
-    unsigned int irq, ticks, rv_mode;
+    unsigned int irq, ticks, rv_mode, reparados;
     struct { unsigned int op, a, b; } q[ME_Q];
+#ifdef VEME      /* prueba: el Media Engine comprueba lo que lee. ram: con caché contra sin caché; propia: memoria sin usar con un patrón */
+    unsigned int ram_n, ram_mal, ram_dos, propia_n, propia_mal, estado_mal, ej_n;
+    struct { unsigned int clase, dir, leido, debia; } ej[12];
+#endif
 } __attribute__((aligned(64))) me_box;
 
 void me_main(volatile me_box *b);               /* no vuelve hasta que se pide parar */

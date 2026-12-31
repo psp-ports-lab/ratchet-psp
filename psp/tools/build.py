@@ -184,8 +184,13 @@ def boot(b: Build, elf: bytes, iso):
     unix = [] if os.name == 'nt' else ['-D_GNU_SOURCE', '-D_fseeki64=fseeko64', '-D_aligned_malloc(n,a)=aligned_alloc(a,n)']
     b.run('compile the start-up simulator', *host_compiler(), '-O2', '-w', '-frounding-math', '-fno-strict-aliasing', '-fno-sanitize=all', *unix, '-o', exe, 'psp/arranque/arranca.c', '-lm')
 
+    table = {l.split('\t')[0]: l.rstrip().split('\t')[5] for l in (b.tree / 'ref/openrac/config/overlays/functions.tsv').read_text('utf-8').splitlines() if l.count('\t') >= 5}
+
     def one(n):
-        b.run(f'start-up {n}', exe, iso, 'work/game.elf', n, f'work/n{n}', TOPE='9000')
+        at = {k: next(x[3:] for x in table[f].split(',') if x.startswith('%02d:' % n)) for k, f in (('INIT', 'func_L00_002422D8'), ('PASO', 'func_L00_002657B8'), ('PIDE', 'func_0020D348'))}
+        b.run(f'start-up {n}', exe, iso, 'work/game.elf', n, f'work/n{n}', TOPE='9000', CAPTURA='1', **at)
+        b.run(f'objects {n}', exe, iso, 'work/game.elf', n, f'work/t{n}', TOPE='9000', CAPTURA='1', FUERZA='1', **at)
+        b.tool(f'return to planet {n}', 'regreso', f'work/n{n}.cap', f'work/t{n}.cap', f'out/nivel{n}/regreso.bin')
         m = (w / f'n{n}.mem')
         if m.exists():      # 0x15ee80: 50 Hz (PAL). At 60 Hz the screens are misplaced and the scenes of the other version are asked for
             with open(m, 'rb') as f: f.seek(0x15ee80); pal = f.read(4)
