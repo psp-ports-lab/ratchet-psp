@@ -100,13 +100,13 @@ The story, levels and difficulty are the ones of the original. **Options > PSP**
 
 - The intro, the films, the menus, the ship and the 19 planets.
 - Weapons, gadgets, shops, scenes played by the game engine, music, voices and saving.
-- Original lighting, water, chrome reflections and moving skies, with their stars. Explosions and lamps light up the ground around them.
+- Original lighting, water, chrome reflections and moving skies, with their stars. Explosions and lamps light up the ground and walls around them, depending on height and slope as on PS2.
 
 All 19 planets have run on a real PSP-2000 in an automatic tour that visits several places of each one. Only a few have been played by hand.
 
 ## What is missing
 
-- **Playing it through.** Every step that unlocks a planet has been checked with automatic tests, with the wins in races and challenges forced, but nobody has played the whole game from start to end yet.
+- **Playing it through.** Every step that unlocks a planet has been checked with automatic tests. The two hoverboard races, the Batalia cannon and the Aridia shark hunt were also completed by an automatic player, with the rivals held back. Nobody has played the whole game from start to end yet.
 - **Speed.** The goal is 25 FPS or more, and every planet averages above that on a PSP-2000. The heaviest are Batalia (26), Kalebo III (27), Gaspar (28), the final Veldin (29) and Quartu (30);
   the others go from 32 to 49. With many enemies or wide views it can still drop below 20 for a while.
 - Sleep mode has not been tested enough on a console.

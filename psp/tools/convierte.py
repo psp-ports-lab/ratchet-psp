@@ -86,7 +86,8 @@ def hereda(m, de):
     for a in range(0, len(Q), 512):
         d = ((Q[a:a + 512, None] - P[None]) ** 2).sum(2); d[:, ~de.usados] = 1e30; w = d <= d.min(1, keepdims=True) * 1.02 + 1e-6; r[a:a + 512] = (w * g).sum(1) / w.sum(1)
     return r.tolist()
-def malla(m, fmt, resuelve, centro=(0, 0, 0), luz_de=None, colores=None):
+def oculta(v, b): return (((v + 32768 - b + 4 & ~7) + b if v < 32764 else 65528 + b) - 32768 if v > -32765 else b - 32768)      # b: 3 bits que van en lo más bajo
+def malla(m, fmt, resuelve, centro=(0, 0, 0), luz_de=None, colores=None, nor=None):
     """Devuelve el número de malla. Las posiciones quedan en [-1, 1) * escala + centro."""
     esc = max((abs(p[k] - centro[k]) for p in m.positions for k in range(3)), default=1) * 1.0001 or 1
     partes, nv, nt = [], 0, 0
@@ -154,9 +155,11 @@ def malla(m, fmt, resuelve, centro=(0, 0, 0), luz_de=None, colores=None):
                         for j, k in m.skins[v]: w[hs.index(j)] += k
                         w = [x // 2 for x in w]; w[w.index(max(w))] += 128 - sum(w)
                         b = bytes(w) + (b'\0' if len(w) % 2 else b'')
-                    b += struct.pack('<2h', s16(s / R * 32767), s16(t / R * 32767))
+                    s, t = s16(s / R * 32767), s16(t / R * 32767)
+                    if nor: s, t = oculta(s, nor[v] & 7), oculta(t, nor[v] >> 3 & 7)      # hasta 1/8 de punto de la textura
+                    b += struct.pack('<2h', s, t)
                     if fmt == 0:
-                        g = luz[v] if luz else 0; b += struct.pack('<H', c565((g, g, g * .96) if luz else [min(1, x) for x in colores[v]]))
+                        g = luz[v] if luz else 0; g = c565((g, g, g * .96) if luz else [min(1, x) for x in colores[v]]); b += struct.pack('<H', g & ~32 | nor[v] >> 6 << 5 if nor else g)
                     elif fmt == 2: b += bytes(min(255, int(c * 255)) for c in m.colours[v])
                     elif fmt in (3, 4): b += struct.pack('<3bx', *(max(-127, min(127, round(c * 127))) for c in m.normals[v]))
                     b += struct.pack('<3h', *(s16((p[k] - centro[k]) / esc * 32767) for k in range(3)))
@@ -217,17 +220,17 @@ if TIT: LZ = titulo3d.Luz(lv, ties)
 # Memoria (KB) para copias de objetos con luz propia. La PSP-2000 deja 14567 KB para el dibujo y el emulador unos 19700: lo que no baja a 3072 está
 # medido para que cada planeta use cerca de 13800. MALLAS: las que admite el programa.
 LUZ_KB = {1: 2039, 2: 552, 3: 414, 4: 2121, 5: 1012, 6: 445, 8: 1262, 9: 416, 11: 1527, 12: 2284, 13: 2714, 14: 1788, 15: 1342, 16: 2267, 18: 2368}.get(n, 3072); MALLAS = 6100
-A, B = terrain.terrain(b, 0), terrain.terrain(b, 2)
+A, B = terrain.terrain(b, 0), terrain.terrain(b, 2); NO = luz_.Normales(lv, unpack) if LZ and not TIT else None
 if LZ and (LZ.nt != nc): print('*** luz: el terreno de la memoria no coincide', LZ.nt, nc); LZ = None
 for i, (a, z) in enumerate(zip(A, B)):
     e = [v / 1024 for v in struct.unpack_from('<4f', b, tt + i * 64)]
     if TIT and not titulo3d.ve(lv, e): continue
     c = [round(v) for v in e[:3]]
-    L = LZ.terreno(i) if LZ else None; col = lambda m: [L[q] for q in m.indice] if LZ else None
-    ma = malla(a, 0, lambda k: lv.texture(*k), c, colores=col(a)); mz = malla(z, 0, lambda k: lv.texture(*k), c, a, col(z))
+    L = LZ.terreno(i) if LZ else None; N_ = NO.terreno(i) if NO else None; no = lambda m: [N_[q] for q in m.indice] if NO else None; col = lambda m: [L[q] for q in m.indice] if LZ else None
+    ma = malla(a, 0, lambda k: lv.texture(*k), c, colores=col(a), nor=no(a)); mz = malla(z, 0, lambda k: lv.texture(*k), c, a, col(z), no(z))
     ea, ez = mallas[ma][5], mallas[mz][5]; assert ea > 0
     if abs(ea - ez) > 1e-6:   # misma matriz para los dos detalles
-        mallas.pop(); m2 = Mesh(z.name, z.positions + [a.positions[max(range(len(a.positions)), key=lambda q: max(abs(a.positions[q][k] - c[k]) for k in range(3)))]], z.uvs + [(0, 0)], faces=z.faces); mz = malla(m2, 0, lambda k: lv.texture(*k), c, a, col(z) + [L[0]] if LZ else None)
+        mallas.pop(); m2 = Mesh(z.name, z.positions + [a.positions[max(range(len(a.positions)), key=lambda q: max(abs(a.positions[q][k] - c[k]) for k in range(3)))]], z.uvs + [(0, 0)], faces=z.faces); mz = malla(m2, 0, lambda k: lv.texture(*k), c, a, col(z) + [L[0]] if LZ else None, no(z) + [0] if NO else None)
     instancia(0, e, 720, oc_t[i], (ma, mz), (paso * 4, 60 + e[3] + 15), m34(ident, ea, c))      # el juego deforma de un detalle a otro entre 30 y 90 m del borde; aquí el cambio va entre los dos cortes, según lo que aguante el GE
 
 tc = {}
@@ -241,12 +244,13 @@ for en in lv.table(0x20, 32):
     for m in ms: m.positions.append(g); m.uvs.append((0, 0))     # misma escala en todos los detalles
     if LZ:
         for m in ms: m.indice.append(0)
+    if NO: q = NO.objeto(dat); ms[0].nor = [[q[k] for k in m.indice] for m in ms]
     tc[cid] = (ms, struct.unpack_from('<3f', dat, 16), struct.unpack_from('<4f', dat, 0x30), *struct.unpack_from('<f', dat, 0x40))
 TI = ties.tie_instances(lv.gameplay, tc)
 if TIT: LZ.nm = len(TI := [t for t in TI if titulo3d.ve(lv, esfera(t['matrix'], *tc[t['class_id']][2:4], 0)[0])])
 de_clase = defaultdict(list); copia = {}
 for t in TI: de_clase[t['class_id']].append(t)
-def malla_tie(ms, L): return [malla(m, 0, lambda k: lv.texture(*k), luz_de=ms[0] if m is not ms[0] else None, colores=[L[q] for q in m.indice] if L is not None else None) for m in ms]
+def malla_tie(ms, L): return [malla(m, 0, lambda k: lv.texture(*k), luz_de=ms[0] if m is not ms[0] else None, colores=[L[q] for q in m.indice] if L is not None else None, nor=ms[0].nor[i] if NO else None) for i, m in enumerate(ms)]
 if LZ:      # un modelo repetido tiene otra luz en cada lugar: los objetos con luz parecida comparten copia
     assert LZ.nm == len(TI), (LZ.nm, len(TI)); pr = {}
     for c, v in de_clase.items():

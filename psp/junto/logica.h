@@ -392,7 +392,24 @@ static void mira_sec(void) { static int av; if (av > 12) return; for (u32 m = E3
 #else
 #define mira_sec()
 #endif
+/* La cámara con la que el juego pregunta si algo se ve (FastBSphereCheck, 0x200290). La ponía al empezar a dibujar (0x1f71c8), y ese dibujo aquí no corre:
+ * se quedaba congelada, y las cajas que vuelven «donde nadie mira» volvían encima del héroe. Filas: derecha, abajo y adelante por columnas; posición por 1024. */
+static void pon_vista(void)
+{
+    float *v = &EF(0x16cdc0); const float *e = &EF(0x1670d0), *o = &EF(0x166ec0);
+#ifdef VEVISTA
+    { static int n, mal; static float peor; float d = 0; for (int i = 0; i < 3; i++) d += fabsf(v[12 + i] / 1024 - o[i]); n++; if (d > 3 || v[2] * e[0] + v[6] * e[1] + v[10] * e[2] < .9f) mal++; if (d > peor && d < 1e6f) peor = d; if (n % 500 == 0) anota("[vista] %d cuadros, %d con la camara vieja, peor %.0f", n, mal, peor); if (VEVISTA) return; }
+    float an[20]; memcpy(an, v, 80);
+#endif
+    for (int i = 0; i < 3; i++) { v[i * 4] = -e[4 + i]; v[i * 4 + 1] = -e[8 + i]; v[i * 4 + 2] = e[i]; v[i * 4 + 3] = 0; v[12 + i] = o[i] * 1024; } v[15] = 1024;
+    float t = EF(0x16cbf0) * 4 / 3, u = EF(0x16cbf0) * .756f;      /* la pantalla de la PSP abarca un tercio más a lo ancho que la de PS2 */
+    static float ut; if (t != ut && t > 0) { ut = t; v[16] = t; v[17] = u; v[18] = sqrtf(1 + t * t); v[19] = sqrtf(1 + u * u); }
+#ifdef VEVISTA      /* donde el juego sí la pone (Aridia), tiene que dar lo mismo */
+    { static int n; static float pe; if (fabsf(an[12] - v[12]) + fabsf(an[13] - v[13]) + fabsf(an[14] - v[14]) < .5f) { n++; for (int i = 0; i < 20; i++) { float q = fabsf(an[i] - v[i]); if (i < 12) if (q > pe) { pe = q; static int w; if (w++ < 25) anota("[vista] %d: %.4f, el juego %.4f, distancia %.3f, modo %d, angulo fov %.3f", i, v[i], an[i], (fabsf(an[12] - v[12]) + fabsf(an[13] - v[13])) / 1024, (int)E32(0x15f6a8), t); } } if (n % 200 == 0) anota("[vista] %d comparados con la del juego, diferencia mayor %.5f", n, pe); } }
+#endif
+}
 u32 log_cuadro(void) {
+    pon_vista();
 #ifdef DEMORA      /* prueba: cambia solo el tiempo, para saber si una diferencia viene del código o de la velocidad */
     for (volatile int z = 0; z < DEMORA; z++) ;
 #endif
@@ -476,9 +493,6 @@ u32 sust_002a21a8(u32 a, u32 de, u32 tam) { anota("fondo del menu: %06x, %u KB",
 u32 sust_00290188(u32 n) { anota("pide entrar al nivel %d", (int)n); log_viaje_a = 100 + n; return 0; }      /* request_space_load: al cargar una partida, o cuando el juego viaja solo (Veldin, después de encontrar a Clank) */
 u32 sust_00290030(u32 n) { anota("viaja al planeta %d", (int)n); if (n == NIVEL) esc_pide(0x290030, n, 0); else log_viaje_a = n; return 0; }      /* el mismo planeta: baja de la nave */
 void log_llegada(void) {
-#ifdef CONNAVE      /* prueba: como si ya tuviera las naves de después */
-    ram[0x13de48 + 8] = ram[0x13de48 + 14] = 1;
-#endif
     esc_pide(0x2901a8, 0, 0); }      /* la nave aterriza (prepare_level_entry_transition decide si toca) */
 /* Lectura del disco: disco.bin (tools/disco.py) trae lo que los menús piden. Fuera del menú queda como siempre: nunca termina. */
 u32 sust_00266de8(u32 a, u32 sector, u32 n);
@@ -524,6 +538,9 @@ void log_sube(u32 *b)
 /* La nave que Ratchet trae puede no ser la que había al preparar el planeta (load_hero_ship): se lee su archivo encima de la otra, que es igual o más grande, se registran sus dos clases y se cambia la que está estacionada. */
 void log_nave(void)
 {
+#ifdef CONNAVE      /* prueba: 1 = como si ya tuviera la segunda nave; 2 = también la tercera */
+    ram[0x13de48 + 8] = 1; ram[0x13de48 + 14] = CONNAVE > 1;
+#endif
     static const u32 TX_[3] = { 0x3e2c0, 0x36bc0, 0x34d00 }, PZ[3] = { 0x32440, 0x2ad40, 0x28e80 }; const u32 sl = 0x197f40, cu = 0x160080, tx = 0x15fcc0, nt = 0x15fce0; u8 *v = ram + 0x13de48;
     int q = v[14] ? 2 : v[8] ? 1 : 0; u32 m = E32(0x13e130), b = 0; if (!NIVEL || !m || m >= RAM) return; int a = *(s16 *)(ram + m + 0xa6) - 531; if (a < 0 || a > 2 || a >= q) return;
     for (u32 k = 0x1000000; k < 0x1f00000 && !b; k += 64) if (E32(k) == 0x40 && E32(k + 4) == TX_[a] && E32(k + 8) == PZ[a] && !en_hueco(k) && !en_hueco(k + TX_[a])) b = k; if (!b) { anota("nave: no esta el archivo de la %d", a); return; }
@@ -751,6 +768,9 @@ void log_charla(int clase, u32 *b)
 #endif
 #ifdef HISTORIA
 #include "historia.h"
+#endif
+#ifdef CARRERA
+#include "carrera.h"
 #endif
 /* Volver a un planeta: ver regreso.h. `mem` es memoria prestada de `tam` bytes. */
 #define REG_BASE E32(0x160098)

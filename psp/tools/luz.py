@@ -26,6 +26,18 @@ class Luz:
         return np.frombuffer(self.ram, np.uint8, self.ram[r + 0x29] * 16, p + o).reshape(-1, 4)[:, :3] / 128
     def objeto(self, i): return np.frombuffer(self.ram, np.uint8, 256, self.M + i * 0x1c0 + 0x40).reshape(64, 4)[:, :3] / 128
 
+class Normales:
+    """Hacia dónde mira cada punto del escenario, en 7 bits: lo usan las luces de explosiones y disparos (junto/luces.h). 128 direcciones repartidas en espiral."""
+    def __init__(self, lv, unpack):
+        k = np.arange(128); z = 1 - (2 * k + 1) / 128; r = np.sqrt(1 - z * z); f = k * 2.39996323; self.dir = np.stack([np.cos(f) * r, np.sin(f) * r, z], 1)
+        self.b = lv.block(unpack('<I', lv.index, 8)[0]); self.t, = unpack('<I', self.b); self.lv, self.u = lv, unpack
+    def codigo(self, n): return (n @ self.dir.T).argmax(1).tolist()
+    def terreno(self, i, cod=True):
+        o = self.t + i * 64; b = self.b; p = self.t + self.u('<I', b, o + 16)[0] + self.u('<H', b, o + 0x30)[0] + 16
+        r = np.frombuffer(b, np.dtype([('p', '<u2'), ('a', 'u1'), ('e', 'u1'), ('r', '<u4')]), b[o + 0x3c], p); a, e = r['a'] * (np.pi / 128), r['e'] * (np.pi / 128)
+        n = np.stack([np.cos(a) * np.cos(e), np.sin(a) * np.cos(e), np.sin(e)], 1); return self.codigo(n) if cod else n
+    def objeto(self, d): return self.codigo(np.frombuffer(d, '<i2', 256, self.u('<I', d, 12)[0]).reshape(64, 4)[:, :3] / 32768)
+
 def _parte(X):
     c = X[((X - X.mean(0)) ** 2).sum(1).argmax()]; c = np.stack([c, X[((X - c) ** 2).sum(1).argmax()]])
     for _ in range(12):

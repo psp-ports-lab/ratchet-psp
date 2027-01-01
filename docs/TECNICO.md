@@ -715,7 +715,7 @@ La historia, los niveles y la dificultad no cambian. Comprobado en PPSSPP; falta
 - **Desvanecido.** Un móvil se va borrando en los últimos 16 m antes de su distancia límite. El cambio al modelo simple es de golpe también en el original.
 - **Banderas.** 0x80 no se dibuja durante una escena; 0x200 suma su color a lo de atrás.
 - **Metal.** Hecho después: ver «Reflejo de metal».
-- **Pendiente.** La luz de fondo negativa (cuarto valor del color, hasta 0,15) no se aplica. Las luces de punto sobre el terreno: ver «Luces de punto sobre el escenario».
+- **Rebote (0.2.1).** El cuarto valor del color, negativo (de -0,11 a -0,6 en 12 planetas), es lo que esa luz alumbra por detrás: `max(d, d * valor)`. Va en la luz 3 del GE, al revés; el metal la apaga porque usa esa luz para sus ejes. Las luces de punto sobre el terreno: ver «Luces de punto sobre el escenario».
 - Comprobado en PC: los 19 niveles sin accesos malos. Falta medir la velocidad en la consola.
 
 ## Memoria y velocidad reales de la consola (`consola_v25`)
@@ -942,7 +942,7 @@ Resultado para la 0.1.4 en PPSSPP: los 19 planetas en primera visita y los 19 co
 
 Charlas con video en medio probadas con `-DCHARLA=clase`: Novalis 774, Eudora 1190, Rilgar 919 y Kalebo 924. Las tres últimas abren su planeta. En Kerwan (914) el personaje pide otra cosa antes y el video no salió. `work/charlas.py` lista los personajes con video o escena.
 
-No termina misiones que piden un aparato concreto ni pasa las carreras.
+No termina misiones que piden un aparato concreto. Las carreras y desafíos los gana `junto/carrera.h`.
 
 ## Apertura
 
@@ -994,15 +994,29 @@ El tramo de `snd_me_core.c` para la consola no se compila con `-DME_HILO`: armar
 
 ## La historia de principio a fin (`-DHISTORIA`, `-DAPARATOS`)
 
-`junto/historia.h` cumple la condición de cada paso que abre un planeta (llegar al infobot, hablar, que caiga el jefe) y deja que el código del juego haga el resto: escenas, video y abrirlo. Los 18 pasos abren. Con `-DAPARATOS` hace lo mismo con 22 objetos que se recogen o que alguien entrega, y los 22 se consiguen. En los que piden ganar una carrera o un desafío, la victoria se pone a mano: eso no queda probado. `CARP=RATCHET work/bots.py HIS 60 5 niveles` lo corre suelto; `INT=1 work/abre_nivel.py` lo corre con la partida puesta. Borrar antes `p*0.dat`: dos niveles a la vez comparten la partida. Con el código final de la 0.2 se repitió todo: 18 de 18 planetas y los 20 objetos de la lista. Hacen falta 300 s en los niveles con dos pasos (1, 2, 3, 8 y 11), y Veldin solo abre Novalis con `INT=1`, porque el paso es el viaje con sus dos videos.
+`junto/historia.h` cumple la condición de cada paso que abre un planeta (llegar al infobot, hablar, que caiga el jefe) y deja que el código del juego haga el resto: escenas, video y abrirlo. Los 18 pasos abren. Con `-DAPARATOS` hace lo mismo con 22 objetos que se recogen o que alguien entrega, y los 22 se consiguen. En los que piden ganar una carrera o un desafío, la victoria se pone a mano: eso no queda probado. `CARP=RATCHET work/bots.py HIS 60 5 niveles` lo corre suelto; `INT=1 work/abre_nivel.py` lo corre con la partida puesta. Borrar antes `p*0.dat`: dos niveles a la vez comparten la partida. Con el código final de la 0.2 y de la 0.2.1 se repitió todo: 18 de 18 planetas y los 20 objetos de la lista. Hacen falta 300 s en los niveles con dos pasos (1, 2, 3, 8 y 11), y Veldin solo abre Novalis con `INT=1`, porque el paso es el viaje con sus dos videos.
 
 Falla encontrada: si un planeta se abría mientras Ratchet caía, el punto de control se guardaba en plena caída y no dejaba de morir. Ahora se guarda apenas está parado en el suelo, y `log_vuelve` conserva los planetas abiertos aunque el punto sea anterior, como en la PS2.
 
 El robot de Kerwan de la clase 914 no tiene video: sus renglones son otros. El video de Kerwan (4) lo pide el infobot y sale.
 
-Al volver a Veldin con otros planetas avanzados podían faltar 6 cajas: las que no son de ninguna misión (`gru` 255) leían una marca de otro planeta. Queda sin arreglar que, al volver a Kerwan con la misión 1 hecha, falten 6 enemigos de la clase 573: en la primera visita su dueño los borra antes de que se tome la memoria.
+Al volver a Veldin con otros planetas avanzados podían faltar 6 cajas: las que no son de ninguna misión (`gru` 255) leían una marca de otro planeta. Al volver a Kerwan con la misión 1 hecha faltaban 6 perros robot (573) y en Umbris un enemigo (1110): en la primera visita su dueño los borra al empezar, y con la misión hecha ese dueño ya no se crea. `regresa` ahora los repone (0.2.1).
 
 Las voces que se cortaban antes de tiempo: el plazo se calculaba con el tono del comienzo; ahora se alarga si el juego las hace más graves (`afina`).
+
+## La cámara congelada en las preguntas de «¿se ve?» (0.2.1, `pon_vista`)
+
+`FastBSphereCheck` (0x200290) dice si una esfera entra en la pantalla. Su matriz (0x16cdc0) y su abertura (0x16ce00) las actualiza el dibujo de la PS2 (0x1f71c8), que el port no ejecuta: quedaban como al preparar el planeta. Pasaba en 18 de 19 planetas, en cerca del 95 % de los cuadros, y en todas las versiones hasta la 0.2.0.
+
+El juego usa esa pregunta para no reponer cajas a la vista, y para explosiones, humo, fuego y destellos. En la carrera de Rilgar las cajas explosivas reaparecían encima de Ratchet y no salía más del choque. `pon_vista()` las escribe al comienzo de cada paso. Comparado con Aridia, que sí la actualiza sola: igual hasta 0,0005, salvo un cuadro en los cortes de cámara. La pantalla de la PSP es un tercio más ancha y eso se cuenta. Prueba: `-DVEVISTA=0|1`.
+
+## Carreras y desafíos jugados (`junto/carrera.h`, `-DCARRERA`)
+
+Un jugador automático para los cuatro desafíos grandes: las carreras de Rilgar y Kalebo III, el cañón de Batalia y la caza de tiburones de Aridia. Con `-DAYUDA` los rivales no cuentan vueltas, el cañón no pierde vida y cada acierto casi arranca una pieza; los tiburones se pelean igual, con la vida de Ratchet repuesta. Eso prueba que el recorrido, la meta y el premio funcionan, no la dificultad. Resultado: los cuatro se completan. Sin ayuda, el cañón llegó a dejar 2 de 4 naves. `work/car.sh` los corre.
+
+## Llegar con una partida
+
+`work/llega.py` entra a cada planeta con una partida empezada en otro. `-DCONNAVE=1` da la segunda nave (se tiene desde el planeta 8) y `=2` también la tercera (desde el 14). Entrar del 9 en adelante con la primera nave se cae, y es un estado que el juego no permite. Con las naves que tocan: 32 de 32 llegadas bien.
 
 ## Choques con objetos en bucles propios (0.2, `parches_log.py`, tramos O, Q y W)
 
@@ -1026,8 +1040,11 @@ Las voces que se cortaban antes de tiempo: el plazo se calculaba con el tono del
 ## Luces de punto sobre el escenario (0.2, `junto/luces.h`)
 
 - El juego tiene 8 luces (explosiones, disparos, faroles que parpadean) que suma a los colores del terreno y los objetos fijos. El port solo las usaba en los personajes.
-- Las piezas que toca cada luz se dibujan otra vez encima multiplicando lo que hay en pantalla por (1 + luz). La mancha es una textura de 32 x 32 puesta desde arriba con la matriz de textura del GE.
-- **Diferencias con el original:** la intensidad depende de la distancia en planta, no de la altura ni de la inclinación de la cara, y la claridad del terreno es un promedio de las piezas. Las plantas no la reciben.
+- Las piezas que toca cada luz se dibujan otra vez encima multiplicando lo que hay en pantalla por (1 + luz).
+- **Cuentas del original (0.2.1).** Cada punto recibe `(1 - distancia / radio)` por lo que su cara mira hacia la luz (`LightTfrags`, 0x2362b0). En los objetos fijos la distancia es la de su centro (0x238688). Antes era una mancha vista desde arriba, sin altura ni inclinación.
+- Hacia dónde mira cada punto va en 7 bits (128 direcciones) escondidos en los 3 más bajos de cada coordenada de textura y el más bajo del verde (`luz.Normales`). Mueve la textura 1/8 de punto como mucho y no ocupa memoria. Comparado con las caras de verdad en Batalia: 0,99 de coincidencia.
+- El resultado se guarda como coordenada de una textura de una fila y la paleta pone el color, así que un farol que parpadea no repite cuentas. Hay 128 KB para esto y hasta 1.500 puntos nuevos por imagen.
+- **Diferencias:** una luz puede como mucho duplicar lo que hay en pantalla, y las plantas no la reciben.
 - **Costo.** Con bots hay alguna luz a la vista en el 60 % de las imágenes de Blarg, 36 % de Umbris, 32 % de Quartu, 13 % de Batalia y de 0 a 6 % en los demás. Van primero las cercanas, con un tope de 220
   piezas por imagen que baja hasta 60 cuando el GE no llega (`dib_det`). Falta medirlo en la consola: `dib_luces = 0` las apaga. `-DPRUEBALUZ` pone una fija delante del héroe y la prende y apaga.
 

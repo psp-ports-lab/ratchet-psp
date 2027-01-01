@@ -144,7 +144,7 @@ static float orig[3];      /* los móviles se ponen respecto a la cámara: el GE
 /* La luz de cada objeto móvil, como el original: su color de ambiente (+0x3c), dos luces direccionales de la tabla del nivel (+0x38: fila, otra fila y cuánto
  * pesa la segunda, de 256) y las luces de punto que lo alcancen, sumadas en una sola. En la tabla 1 es el color de la textura y la PSP llega hasta ahí: las
  * luces van a la mitad y el GE duplica al final. La dirección guardada es hacia donde va la luz. */
-static u32 luz_a, luz_b, luz_c[3]; static int luz_p, dobla2, brillo; static u32 brillo_c;
+static u32 luz_a, luz_b, luz_c[4]; static int luz_p, dobla2, brillo; static u32 brillo_c;
 static u32 medio(const float *c, float k) { u32 v = 0; for (int i = 0; i < 3; i++) { int x = c[i] * k * 127.5f + .5f; v |= (x < 0 ? 0 : x > 255 ? 255 : x) << i * 8; } return 0xFF000000 | v; }
 static void pon_luz(int n, const float *d, u32 c) { luz_c[n] = c & 0xFFFFFF; if (!(c & 0xFFFFFF)) { sceGuDisable(GU_LIGHT0 + n); return; } ScePspFVector3 v = { -d[0], -d[1], -d[2] }; sceGuEnable(GU_LIGHT0 + n); sceGuLight(n, GU_DIRECTIONAL, GU_DIFFUSE, &v); sceGuLightColor(n, GU_DIFFUSE, c); }
 static void luz_de(u32 m, u32 alfa)
@@ -155,6 +155,8 @@ static void luz_de(u32 m, u32 alfa)
         for (int i = 0; i < 16; i++) f[i] = w ? x[i] * (1 - w) + y[i] * w : x[i];
         if (w) for (int i = 4; i < 16; i += 8) { float n = f[i] * f[i] + f[i + 1] * f[i + 1] + f[i + 2] * f[i + 2]; n = n > 0 ? 1 / sqrtf(n) : 0; f[i] *= n; f[i + 1] *= n; f[i + 2] *= n; }
         pon_luz(0, f + 4, medio(f, 1)); pon_luz(1, f + 12, medio(f + 8, 1));
+        /* El cuarto valor del color, negativo, es lo que esa luz rebota por detrás: el original usa max(d, d * ese valor). Aquí es una luz más, al revés */
+        int t = (f[0] + f[1] + f[2]) * -f[3] >= (f[8] + f[9] + f[10]) * -f[11] ? 0 : 8; const float at[3] = { -f[t + 4], -f[t + 5], -f[t + 6] }; pon_luz(3, at, f[t + 3] < 0 ? medio(f + t, -f[t + 3]) : 0);
     }
     if (b != luz_b) { luz_b = b; sceGuAmbient(0xFF000000 | b); }
     float c[3] = { 0, 0, 0 }, d[3] = { 0, 0, 0 }; int n = 0;
@@ -165,7 +167,7 @@ static void luz_de(u32 m, u32 alfa)
 #endif
     if (brillo) sceGuEnable(GU_LIGHTING); sceGuColor(alfa << 24 | 0xFFFFFF); brillo = 0; brillo_c = R32(m + 0x34) & 0x10 ? (R32(m + 0x90) & 0xFFFFFF) | alfa << 24 : 0;
 }
-static void luces_moviles(int si) { if (si) { sceGuEnable(GU_LIGHTING); luz_a = luz_b = 0xFFFFFFFF; luz_p = 1; dobla2 = -1; return; } sceGuDisable(GU_LIGHTING); sceGuDisable(GU_LIGHT2); sceGuDisable(GU_FRAGMENT_2X); sceGuColor(0xFFFFFFFF); }
+static void luces_moviles(int si) { if (si) { sceGuEnable(GU_LIGHTING); luz_a = luz_b = 0xFFFFFFFF; luz_p = 1; dobla2 = -1; return; } sceGuDisable(GU_LIGHTING); sceGuDisable(GU_LIGHT2); sceGuDisable(GU_LIGHT3); sceGuDisable(GU_FRAGMENT_2X); sceGuColor(0xFFFFFFFF); }
 /* Desde cierto paquete en adelante, el modelo no recibe luz: va del color de brillo del objeto (focos, ojos, botones). Sin textura el original usa un gris
  * de la mitad, así que ahí no se duplica. */
 static void parte_movil(const Parte *P, u32 *l, int tras)
@@ -205,7 +207,7 @@ static void metal(u32 m, int c, const float *mat, float d)
     float x = (o[0] * fr[0] + o[1] * fr[1] + o[2] * fr[2]) * l, y = -(o[0] * fu[0] + o[1] * fu[1] + o[2] * fu[2]) * l, z = (o[0] * fx[0] + o[1] * fx[1] + o[2] * fx[2]) * l; ScePspFVector3 a, b; float *A = &a.x, *B_ = &b.x;
     for (int i = 0; i < 3; i++) { A[i] = fr[i] * z + fu[i] * x * y - fx[i] * x * z; B_[i] = -fu[i] * z - fx[i] * y; }
     int k = 0; u32 me = ~0u; for (int i = 0; i < 3; i++) { u32 q = luz_c[i], s = (q & 255) + (q >> 8 & 255) + (q >> 16 & 255); if (s < me) me = s, k = i; }
-    sceGuDisable(GU_LIGHT0 + k); sceGuLight(k, GU_DIRECTIONAL, GU_DIFFUSE, &a); sceGuLight(3, GU_DIRECTIONAL, GU_DIFFUSE, &b); if (brillo) { brillo = 0; sceGuEnable(GU_LIGHTING); } u32 bc = brillo_c; brillo_c = 0;
+    sceGuDisable(GU_LIGHT0 + k); sceGuDisable(GU_LIGHT3); sceGuLight(k, GU_DIRECTIONAL, GU_DIFFUSE, &a); sceGuLight(3, GU_DIRECTIONAL, GU_DIFFUSE, &b); if (brillo) { brillo = 0; sceGuEnable(GU_LIGHTING); } u32 bc = brillo_c; brillo_c = 0;
     sceGuColor((u32)(al > 127 ? 255 : al * 2) << 24 | 0xFFFFFF); sceGuTexMapMode(GU_ENVIRONMENT_MAP, k, 3); sceGuAlphaFunc(GU_GREATER, 0, 255); sceGuDepthMask(1); sceGuSendCommandf(0x47, 32767.5f + 12);      /* 12 pasos más cerca: con otros pesos en los huesos la profundidad no sale idéntica */
    
 #ifdef VEMETAL
@@ -217,7 +219,7 @@ static void metal(u32 m, int c, const float *mat, float d)
     sceGuBlendFunc(GU_ADD, GU_SRC_ALPHA, GU_ONE_MINUS_SRC_ALPHA, 0, 0);
 #endif
     sceGuColor(0xFFFFFFFF); brillo_c = bc; dib_metal++;
-    if (k == 2) luz_p = 1, luz_c[2] = 0; else luz_a = 0xFFFFFFFF;      /* la luz prestada se vuelve a poner con el próximo objeto */
+    if (k == 2) luz_p = 1, luz_c[2] = 0; luz_a = 0xFFFFFFFF;      /* la luz prestada se vuelve a poner con el próximo objeto */
 }
 static void un_movil(u32 m, int c, float d, float radio, int tras)
 {
@@ -282,7 +284,7 @@ static void rehace(void) {
 #ifndef EXPLORA
     memcpy(hu_pos, hu_pos1, sizeof hu_pos);
 #endif
-    arena = arena1; memset(ibs, 0, sizeof ibs); fijas = 0; prepara(); prepara_orden(); sceKernelDcacheWritebackAll(); }
+    lz_olvida(); arena = arena1; memset(ibs, 0, sizeof ibs); fijas = 0; prepara(); prepara_orden(); sceKernelDcacheWritebackAll(); }
 #include "marcador.h"
 #include "efectos.h"
 #ifdef VERT_VIDEO

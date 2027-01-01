@@ -21,7 +21,7 @@ static u32 reg_final;      /* cuánto se tomó del final de la memoria */
 /* mem: el archivo entero, que se puede soltar al terminar. pas: un hueco de 3 * nreg * 2 bytes. */
 static int regresa(u8 *mem, short *pas, int planeta)
 {
-    RegCab *c = (RegCab *)mem; RegObj *o = (RegObj *)(c + 1); RegRel *l = (RegRel *)(o + c->nreg); u32 B = REG_BASE; int n = c->nreg, muertos = 0, nuevos = 0, rehechos = 0, faltan = 0;
+    RegCab *c = (RegCab *)mem; RegObj *o = (RegObj *)(c + 1); RegRel *l = (RegRel *)(o + c->nreg); u32 B = REG_BASE; int n = c->nreg, muertos = 0, nuevos = 0, rehechos = 0, faltan = 0, repuestos = 0;
     if (memcmp(c->m, "REG1", 4) || B != c->base) { REG_ANOTA("regreso.bin no es de este nivel"); return 0; }
     short *lugar = pas, *ga = pas + n, *gb = pas + 2 * n; memcpy(ram + 0x15fd08, ram + 0x14c150 + planeta * 16, 16);
 #define REG_CREA 0x4000
@@ -36,6 +36,8 @@ static int regresa(u8 *mem, short *pas, int planeta)
             if (j == n || !o[i].datos || t && m < 0 && !pide) { lugar[i] = -1; if (faltan++ < 8) REG_ANOTA("regreso: sin %s para la clase %d, id %d, %u bytes", j == n ? "lugar" : !o[i].datos ? "datos" : "memoria", o[i].clase, o[i].id, (unsigned)t); continue; } if (pide) v = tope -= t; else if (t) v = libre[m].a, libre[m].a += t, libre[m].n -= t; o[j].x = 2; lugar[i] = o[j].ind; *(u32 *)(mem + o[i].datos + 0x78) = v; o[i].x = 4; nuevos++; }
     /* 2. a quién se rehace: los que leen lo guardado, los nuevos y los que apuntan a alguien que cambió de sitio */
     for (int i = 0; i < n; i++) if (lugar[i] >= 0 && (o[i].lee || o[i].regla & 16)) o[i].x = 4;
+    /* Con la misión hecha quedan en pie algunos que en la primera visita su dueño borra al empezar (los perros que trae la nave de Kerwan): el dueño ya no se crea */
+    for (int i = 0; i < n; i++) if (lugar[i] >= 0 && lugar[i] == o[i].ind && !o[i].x && o[i].datos && o[i].regla & 2 && o[i].gru < 16 && ram[0x14c150 + planeta * 16 + o[i].gru] == 255 && ram[B + lugar[i] * 256 + 0x20] >= 128) { o[i].x = 4; repuestos++; }
     for (u32 k = 0; k < c->nrel; k++) if (l[k].tipo == 0 && lugar[l[k].de] >= 0 && (u32)l[k].val < (u32)n && lugar[l[k].val] != o[l[k].val].ind) o[l[k].de].x = 4;
     /* Los que ya anduvieron guardan direcciones de otros (las cajas apiladas, la de arriba y la de abajo). Si ese otro ya no está o se rehace por esto, también se rehacen */
     static u8 cam[512]; memset(cam, 0, sizeof cam); for (int i = 0; i < n; i++) if (o[i].ind >= 0 && o[i].ind < 4096 && (o[i].x == 1 || o[i].x == 2)) cam[o[i].ind >> 3] |= 1 << (o[i].ind & 7);
@@ -54,5 +56,5 @@ static int regresa(u8 *mem, short *pas, int planeta)
     for (int s = 0; s < (int)c->nst; s++) for (int i = 0; i < n; i++) { if (lugar[i] != s || o[i].x != 4 || !o[i].datos) continue; u32 q = B + s * 256; if (ram[q + 0x20] & 128) break; if (!(E32(q + 0x34) & 0x40)) REG_LLAMA(REG_AVANZA, q, 0); u32 f = E32(q + 0x74); if (f) REG_LLAMA(f, q, 0); if (!(E32(q + 0x34) & 4)) REG_LLAMA(REG_PONE, q, 0); rehechos++; break; }
     for (int k = 0; k < nv; k++) if (!E32(vec[k].en) && ram[vec[k].a + 0x20] < 128) E32(vec[k].en) = vec[k].a;
     reg_final = 0x1ff0000 - tope;
-    REG_ANOTA("regreso: %d ya no estan, %d nuevos (%d sin sitio), %d rehechos", muertos, nuevos, faltan, rehechos); return 1;
+    REG_ANOTA("regreso: %d ya no estan, %d nuevos (%d sin sitio), %d rehechos, %d que su dueño borraba", muertos, nuevos, faltan, rehechos, repuestos); return 1;
 }

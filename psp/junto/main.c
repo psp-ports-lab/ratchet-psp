@@ -204,6 +204,9 @@ static void juega(const char *inicio)
 #ifdef HISTORIA      /* prueba: cumple la condición de cada paso que abre un planeta, ver historia.h */
             { extern void log_historia(u32 *); x = y = rx = ry = 0; log_historia(&b); }
 #endif
+#ifdef CARRERA      /* prueba: juega las carreras, el cañón y la caza, ver carrera.h */
+            { extern void log_carrera(float *, float *, u32 *); rx = ry = 0; log_carrera(&x, &y, &b); }
+#endif
 #ifdef SUBE      /* prueba: intenta subir a la nave; -DNAVEPRESA deja la falla para comparar */
             { extern void log_sube(u32 *); log_sube(&b); }
 #endif
