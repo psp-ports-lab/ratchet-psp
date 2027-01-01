@@ -20,12 +20,17 @@ extern char reg_dir[200]; void rec_sale(const char *por);
 /* El registro anterior se conserva como X_ant.txt: si el juego se cierra al abrir, volver a abrirlo no borra lo que pasó. */
 static inline void reg_guarda(const char *q) { char z[270]; int l = strlen(q); if (l < 5 || l > 256) return; memcpy(z, q, l - 4); strcpy(z + l - 4, "_ant.txt"); sceIoRemove(z); sceIoRename(q, z); sceIoRemove(q); }
 void dib_inicia(const char *dir); int dib_nivel(const char *nombre); void dib_texturas(int si); void dib_cielo(int tarde); void log_cielo(void); void dib_orden(int si); void dib_repara(int forzar); void dib_color(int bits); void dib_texto(int k, const char *t); void dib_arma(int k); void dib_manda(int k); void dib_espera(void); void dib_muestra(int k); void dib_foto(const char *nombre, int k);
-#define MAXC 200
+#ifdef VETOPE      /* prueba: lo máximo que se pide de cada lista con tope, lo que se pierde incluido */
+#define PIDE(q, n, tope) do { static int pide_mx; int pide_n = (n); if (pide_n > pide_mx) { pide_mx = pide_n; anota("[tope] %s: %d de %d%s", q, pide_n, (int)(tope), pide_n > (int)(tope) ? " PIERDE" : ""); } } while (0)
+#else
+#define PIDE(q, n, tope) ((void)0)
+#endif
+#define MAXC 900      /* con 200 se perdían efectos en nueve planetas; las estelas largas de Rilgar piden 1.120 antes de descartar lo que no se ve */
 typedef struct { float p[4][3], uv[4][2]; u32 c[4]; u8 tex, mez, fijo, cero; } Cuadro; extern Cuadro log_cuadros[MAXC];
 /* tiras de triángulos con textura que piden los efectos (vidrios, bola de nanotec, propulsores, misiles) */
 #if NIVEL == 8 || NIVEL == 11      /* fuego y capas de Batalia, capas de Pokitaru */
-#define MAXTI 140
-#define MAXTV (NIVEL == 11 ? 9600 : 6400)
+#define MAXTI 200
+#define MAXTV 9600      /* Batalia pide más de 6.500 con varios incendios a la vista */
 #else
 #define MAXTI 48
 #define MAXTV 2600

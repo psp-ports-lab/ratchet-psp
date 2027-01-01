@@ -139,6 +139,8 @@ static void juega(const char *inicio)
 #else
 #define MAPA_SELECT 0
 #endif
+#define TE_MAPA { { 500, PSP_CTRL_SELECT }, { 640, 0 } }
+#define TE_VIAJE { { 60, 0 }, { 150, 0 }, { 260, 0 }, { 380, 0 } }
 #ifdef TECLAS       /* prueba: botones en ciertas imágenes */
         { static const struct { int c; u32 b; } TE[] = TECLAS; static int cu; cu++; for (u32 i = 0; i < sizeof TE / sizeof *TE; i++) if (cu >= TE[i].c && cu < TE[i].c + 4) { p.Buttons |= TE[i].b; if (!TE[i].b && cu == TE[i].c) { char q[32]; snprintf(q, sizeof q, "m_%04d", cu); dib_foto(q, k ^ 1); } } }
 #endif
@@ -206,6 +208,12 @@ static void juega(const char *inicio)
 #endif
 #ifdef CARRERA      /* prueba: juega las carreras, el cañón y la caza, ver carrera.h */
             { extern void log_carrera(float *, float *, u32 *); rx = ry = 0; log_carrera(&x, &y, &b); }
+#endif
+#ifdef ARMAS      /* prueba: dispara cada arma, ver armas.h */
+            { extern void log_armas(float *, float *, u32 *); rx = ry = 0; log_armas(&x, &y, &b); }
+#endif
+#ifdef NANO      /* prueba del truco de nanotech, ver trucos.h */
+            { extern void log_nano(float *, float *, u32 *); rx = ry = 0; log_nano(&x, &y, &b); }
 #endif
 #ifdef SUBE      /* prueba: intenta subir a la nave; -DNAVEPRESA deja la falla para comparar */
             { extern void log_sube(u32 *); log_sube(&b); }
@@ -342,6 +350,9 @@ static void juega(const char *inicio)
         static int im; gasta(++im % 400 == 100 ? 90000 : LENTO + 0 > 1 ? 6000 : 4000);      /* de vez en cuando un tirón, para ver que se recupera */
 #endif
         u32 e = us(); dib_espera(); u32 d = us(); dib_m.fps_v = fps; dib_muestra(k ^ 1);
+#ifdef ARMAS
+        { extern int log_pidefoto, log_quefoto; if (log_pidefoto) { char q[32]; log_pidefoto = 0; snprintf(q, sizeof q, "arma_%03d", log_quefoto); dib_foto(q, k ^ 1); } }
+#endif
 #ifdef VELUCES      /* prueba: luces de punto a la vista, y fotos con y sin ellas */
         { extern int dib_luz_n, dib_luz_p, dib_luces; static int vl, ult = -99, nf, con; if (dib_luces && dib_luz_n) con++; if (++vl % 500 == 0) apunta("[luces] %d de %d imágenes con luces; ahora %d, %d piezas", con, vl, dib_luz_n, dib_luz_p);
           if (dib_luces && dib_luz_p && vl - ult > 150 && nf < 8) { char q[16]; snprintf(q, sizeof q, "luz_%d", nf++); dib_foto(q, k ^ 1); apunta("[luces] foto %d: %d luces, %d piezas", nf - 1, dib_luz_n, dib_luz_p); ult = vl; } }

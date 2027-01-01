@@ -1,7 +1,7 @@
 /* Partículas, efectos, brillos y sombras. Se incluye en dibujo.h; las texturas las prepara tools/efectos.py.
  * Todo se dibuja después de los personajes, sin escribir profundidad: primero lo que tapa y luego lo que suma luz. */
 typedef struct { u32 pal, img; u16 w, h; } TexE; typedef struct { float u, v; u32 c; float x, y, z; } VE; typedef struct { VE v[4]; u8 tex, mez, fijo; short sig; } Caja;
-#define MAXE 700
+#define MAXE 1300
 static u8 *ef; static TexE *te; static int nep, nee; static Caja *cj; static int ncj; static short cab_e[3][192]; u32 dib_efectos, dib_clase; int dib_agua;
 static void lee_efectos(void)
 {
@@ -32,7 +32,7 @@ static void particulas(void)
             const u8 *q = &R8(pool + (g * 8 + j) * 64); if (!(bits >> j & 1) || q[1] & 128) continue; const float *p = (const float *)(q + 16), *p2 = (const float *)(q + 32);
             int forma = q[1] & 3, mez = q[3] == 72; float d = hondo(p); if (dib_rend && j & 1 && (d > 25 || d < -8) && (q[0] == 4 || q[0] == 6 || q[0] == 22) && *(s16 *)(q + 10) > 1) { *(s16 *)(q + 10) = 1; continue; }      /* Rendimiento: la mitad de las chispas y el humo lejanos termina antes; las quita el propio juego */
             if (forma == 2) {
-                if (nln < 64 && d > .1f && hondo(p2) > .1f) { VL *x = ln_[nln++]; x[0] = (VL){ alfa2(*(u32 *)(q + 4), 1), p[0], p[1], p[2] }; x[1] = (VL){ alfa2(*(u32 *)(q + 12), 1), p2[0], p2[1], p2[2] }; }
+                PIDE("lineas", nln + 1, 64); if (nln < 64 && d > .1f && hondo(p2) > .1f) { VL *x = ln_[nln++]; x[0] = (VL){ alfa2(*(u32 *)(q + 4), 1), p[0], p[1], p[2] }; x[1] = (VL){ alfa2(*(u32 *)(q + 12), 1), p2[0], p2[1], p2[2] }; }
                 continue;
             }
             float n = (q[9] & 15) * .25f, l = (q[9] >> 4) * 32.f, f = d - n, h = (l - d) * (1 / 16.f); if (q[2] >= nep) continue;
@@ -52,7 +52,7 @@ static void particulas(void)
 static struct { float p[3], r; u32 c; } som[48];
 static void sombra_de(u32 m, float radio, float d)
 {
-    float lo = *RF(m + 0x84), hi = *RF(m + 0x88); const float *p = RF(m + 0x10); if (hi <= lo || nsom >= 48 || d > 40) return;
+    float lo = *RF(m + 0x84), hi = *RF(m + 0x88); const float *p = RF(m + 0x10); if (hi <= lo || d > 40) return; PIDE("sombras", nsom + 1, 48); if (nsom >= 48) return;
     float z = m == R32(0x1414d0) ? lo + .12f : lo + .2f, h = p[2] - z; if (h < -.6f || h > 16) return; if (h < 0) h = 0; float f = 1 - h / 8; if (f < .25f) f = .25f; if (radio > 1.5f) radio = 1.5f;
     som[nsom].p[0] = p[0]; som[nsom].p[1] = p[1]; som[nsom].p[2] = z + .04f; som[nsom].r = radio * .75f * f; som[nsom++].c = (u32)(150 * f) << 24 | 0x808080;
 }
@@ -113,8 +113,10 @@ static void suelta_efectos(void)
             int i = cab_e[z][t], n = 0; if (i < 0) continue; for (int j = i; j >= 0; j = cj[j].sig) n++;
             if (!puesto) { puesto = 1; if (z == 0) sceGuBlendFunc(GU_ADD, GU_SRC_ALPHA, GU_ONE_MINUS_SRC_ALPHA, 0, 0); else sceGuBlendFunc(z == 1 ? GU_ADD : GU_REVERSE_SUBTRACT, GU_SRC_ALPHA, GU_FIX, 0, 0xFFFFFF); }
             sceGuClutLoad(32, ef + te[t].pal); sceGuTexImage(0, te[t].w, te[t].h, te[t].w, ef + te[t].img); sceGuTexWrap(cj[i].fijo ? GU_CLAMP : GU_REPEAT, cj[i].fijo ? GU_CLAMP : GU_REPEAT);
-            VE *v = sceGuGetMemory(n * 6 * sizeof *v), *o = v; for (; i >= 0; i = cj[i].sig) { const VE *q = cj[i].v; *o++ = q[0]; *o++ = q[1]; *o++ = q[2]; *o++ = q[2]; *o++ = q[1]; *o++ = q[3]; }
-            sceGuDrawArray(GU_TRIANGLES, GU_TEXTURE_32BITF | GU_COLOR_8888 | GU_VERTEX_32BITF | GU_TRANSFORM_3D, n * 6, 0, v);
+            /* si la lista está por llenarse, lo que falta no se dibuja: pasarse la desborda */
+            int cabe = ((NLISTA - ESC_SAL) * 4 - sceGuCheckList()) / (4 * (int)sizeof(VE) + 12) - 200; if (cabe <= 0) continue; if (n > cabe) n = cabe;
+            VE *v = sceGuGetMemory(n * 4 * sizeof *v), *o = v; u16 *ix = sceGuGetMemory(n * 12), *w = ix; for (int k = 0; k < n * 4; k += 4, i = cj[i].sig) { memcpy(o, cj[i].v, 4 * sizeof *o); o += 4; *w++ = k; *w++ = k + 1; *w++ = k + 2; *w++ = k + 2; *w++ = k + 1; *w++ = k + 3; }
+            sceGuDrawArray(GU_TRIANGLES, GU_INDEX_16BIT | GU_TEXTURE_32BITF | GU_COLOR_8888 | GU_VERTEX_32BITF | GU_TRANSFORM_3D, n * 6, ix, v);
         }
     }
     sceGuDisable(GU_FRAGMENT_2X); sceGuTexFunc(GU_TFX_MODULATE, GU_TCC_RGBA); sceGuDepthMask(0); sceGuBlendFunc(GU_ADD, GU_SRC_ALPHA, GU_ONE_MINUS_SRC_ALPHA, 0, 0); sceGuTexWrap(GU_REPEAT, GU_REPEAT); sceGuTexFilter(GU_LINEAR_MIPMAP_NEAREST, GU_LINEAR); sceGuEnable(GU_FOG);

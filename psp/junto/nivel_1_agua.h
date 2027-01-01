@@ -1,6 +1,10 @@
 /* Agua de Novalis. Se incluye en logica.h (AGUA_LOGICA) y en efectos.h. La lógica pide dibujar estanques con olas (rejilla de 17 x 17) y capas
  * (tiras de triángulos); aquí se guardan como mallas y se dibujan antes de los efectos. Cada malla lleva dos texturas con mezcla fija. */
+#if NIVEL == 12      /* Hoven tiene 17 estanques de dos mallas de 289 puntos: con 8.800 entraban 15 */
+#define AGV 11560
+#else
 #define AGV 8800
+#endif
 #define AG_CONO 0.95f      /* tangente de media diagonal de la vista, con holgura */
 #define AGI 15500
 #define AGM 700
@@ -17,6 +21,7 @@ static int ag_lejos(float x_, float y_, float z_, float r_)
 /* abre una malla y_ devuelve sus vértices; con ii >= 0 comparte los índices de otra */
 static VAgua *ag_abre(int tex, int nv, int ni, int ii)
 {
+    PIDE("mallas de agua", ag_nm + 1, AGM); PIDE("puntos de agua", ag_nv + nv, AGV); PIDE("indices de agua", ag_ni + (ii < 0 ? ni : 0), AGI);
     if (ag_nm >= AGM || ag_nv + nv > AGV || ag_ni + (ii < 0 ? ni : 0) > AGI) { ag_falta++; return 0; }
     MAgua *m_ = &ag_m[ag_nm++]; m_->vi = ag_nv; m_->nv = nv; m_->ii = ii < 0 ? ag_ni : ii; m_->ni = ni; m_->tex = tex; m_->gr = 0; VAgua *v_ = ag_v + ag_nv; ag_nv += nv; if (ii < 0) ag_ni += ni; return v_;
 }
@@ -24,7 +29,7 @@ static u32 ag_alfa(int a_, u32 c_) { a_ *= 2; return (u32)(a_ > 255 ? 255 : a_) 
 /* estanques: render_water_grids(fichas, cuántas) */
 u32 SUSTC(AG_ESTANQUE)(u32 t_, u32 n_)
 {
-    static float h_[19][19]; int bu = E32(AG_CUAL); if (bu > 2u || n_ > 64) return 0;
+    static float h_[19][19]; int bu = E32(AG_CUAL); if (bu > 2u || n_ > 64) return 0; PIDE("estanques del planeta", n_, AGV / 578);
     for (; n_--; t_ += 0x1190) {
         u32 bl = E32(t_ + 0x1c) >> 16; if (!bl) continue; float *q_ = &EF(t_), sp = ag_paso;
         for (int k_ = 0; k_ < 2; k_++) { float s_ = q_[8 + k_] + q_[10 + k_] * sp; s_ -= floorf(s_); q_[8 + k_] = s_; float a_ = q_[12 + k_] + q_[14 + k_] * sp; if (a_ > 3.14159265f) a_ -= 6.2831853f; if (a_ < -3.14159265f) a_ += 6.2831853f; q_[12 + k_] = a_; }

@@ -8,8 +8,8 @@ static u32 PANT[2] = { 0, 0x88000 };
 #define RF(a) ((float *)(log_ram + (a)))
 static void ge_termina(int id) { dib_t_fin = us(); }
 
-/* Pose de un personaje desde los dos cuadros de animación que mezcla el juego. No aplica los giros de articulaciones que el juego suma
- * encima (Manip) ni las animaciones parciales (anim_slots). */
+/* Pose de un personaje desde los dos cuadros de animación que mezcla el juego. Encima van, como en el original (0x252018): las animaciones
+ * parciales de +0x60 (un brazo que apunta mientras las piernas corren) y los giros de +0x64 (la mirada, las torretas, las cabezas grandes). */
 #ifndef POSAVIEJA
 /* Huesos que hacen falta para dibujar la malla g de la clase c: los de sus partes y los que los sostienen. El modelo lejano usa bastantes menos. */
 static u8 *hace_falta(int c, int g, int n, const Hueso *h)
@@ -45,6 +45,28 @@ static int posa_viva(int c, u32 mo, int g)
         const s16 *t = (s16 *)(d + cab[6]);
         for (int i = 0; i < cab[7]; i++, t += 4) { int j = t[3] & 255; if (j < n) for (int a = 0; a < 3; a++) tr[j][a] += (t[a] - re[j * 4 + a]) * (1 / 1024.f) * w; }
     }
+#if !defined(POSAVIEJA) && !defined(SINGIROS)
+    /* hay & 4: el giro de ese hueso ya está en qx. Las direcciones que guarda el juego son de la memoria rápida de la PS2: 64 bytes por hueso */
+    static float qx[128][4] __attribute__((aligned(16))); const s16 *c0 = (s16 *)&R8(f[0] + 16), *c1 = (s16 *)&R8(f[1] + 16);
+#define GIRO_BASE(j) if (!(hay[j] & 4)) { hay[j] |= 4; const s16 *a_ = c0 + (j) * 4, *b_ = c1 + (j) * 4; float d_ = 0, l_ = 0, *q_ = qx[j]; for (int i = 0; i < 4; i++) q_[i] = a_[i] * (1 / 32768.f); \
+        if (u != 0) { for (int i = 0; i < 4; i++) d_ += q_[i] * b_[i]; float e_ = (d_ < 0 ? -u : u) * (1 / 32768.f); for (int i = 0; i < 4; i++) q_[i] = q_[i] * (1 - u) + b_[i] * e_; } \
+        for (int i = 0; i < 4; i++) l_ += q_[i] * q_[i]; l_ = l_ > 0 ? 1 / sqrtf(l_) : 0; for (int i = 0; i < 4; i++) q_[i] *= l_; }
+#define ESCALA_BASE(j) if (!(hay[j] & 1)) { hay[j] |= 1; es[j][0] = es[j][1] = es[j][2] = 1; }
+#define RAPIDA(a) ((a) >> 14 == 0x70000000 >> 14 || (a) >> 14 == 0x02000000 >> 14)      /* en el port vive detrás de la RAM */
+#define VALE(a) ((a) >= 0x1000 && (a) < 0x1fff000 && !((a) & 3))
+    /* mezcla con peso w: giro (por el lado corto), escala si `se`, lugar */
+#define MEZCLA(j, q, e, t, w, se) { float *o = qx[j], k_ = 1 - (w), d_ = 0, l_ = 0; for (int i = 0; i < 4; i++) d_ += o[i] * (q)[i]; float e_ = d_ * k_ * (w) < 0 ? -(w) : (w); for (int i = 0; i < 4; i++) o[i] = o[i] * k_ + (q)[i] * e_, l_ += o[i] * o[i]; \
+        l_ = l_ > 0 ? 1 / sqrtf(l_) : 0; for (int i = 0; i < 4; i++) o[i] *= l_; if (se) ESCALA_BASE(j) if (hay[j] & 1) for (int i = 0; i < 3; i++) es[j][i] = es[j][i] * k_ + (e)[i] * (w); for (int i = 0; i < 3; i++) tr[j][i] = tr[j][i] * k_ + (t)[i] * (1 / 1024.f) * (w); }
+    { int vu = 0; for (u32 s = R32(mo + 0x60); VALE(s) && vu < 16; s = R32(s + 0x1c), vu++) { int m = *(u16 *)&R8(s + 2); float w = *RF(s + 8); u32 e = R32(s + 0x10); if (!(w > 0 && w <= 1) || m > 128 || !VALE(e)) continue;
+        for (; m--; e += 48) { int j = R32(e + 0x2c) >> 6 & 127; if (j >= n || !RAPIDA(R32(e + 0x2c)) || (hf && !hf[j])) continue; const float *q = RF(e); GIRO_BASE(j) MEZCLA(j, q, q + 4, q + 8, w, R32(e + 0x1c)) } } }
+    { int vu = 0; for (u32 s = R32(mo + 0x64); VALE(s) && vu < 64; s = R32(s + 8), vu++) { int j = R32(s + 4) >> 6 & 127; if (j >= n || !RAPIDA(R32(s + 4)) || (hf && !hf[j])) continue; const float *b = RF(s + 16), *e = b + 4, *t = b + 8; GIRO_BASE(j)
+        if (R8(s + 3)) { float w = *RF(s + 12); MEZCLA(j, b, e, t, w, 1) continue; }
+        float *o = qx[j], a[4]; memcpy(a, o, 16); o[0] = b[0] * a[3] + a[0] * b[3] + a[1] * b[2] - b[1] * a[2]; o[1] = b[1] * a[3] + a[1] * b[3] + a[2] * b[0] - b[2] * a[0]; o[2] = b[2] * a[3] + a[2] * b[3] + a[0] * b[1] - b[0] * a[1]; o[3] = b[3] * a[3] - (a[0] * b[0] + a[1] * b[1] + a[2] * b[2]);
+        ESCALA_BASE(j) for (int i = 0; i < 3; i++) es[j][i] *= e[i], tr[j][i] += t[i] * (1 / 1024.f); } }
+#ifdef VEGIROS
+    { static u32 nv, ns, nm; static u8 av[4096]; nv++; int cl = *(s16 *)&R8(mo + 0xa6); if (R32(mo + 0x60)) ns++; if (R32(mo + 0x64)) nm++; if ((R32(mo + 0x60) || R32(mo + 0x64)) && cl >= 0 && cl < 4096 && !av[cl]) { av[cl] = 1; char l[200] = ""; for (int j = 0; j < n; j++) if (hay[j] & 4 && strlen(l) < 180) snprintf(l + strlen(l), 12, " %d", j); anota("[giros] clase %d: parcial %x giros %x, huesos%s", cl, (unsigned)R32(mo + 0x60), (unsigned)R32(mo + 0x64), l); } if (nv % 20000 == 0) anota("[giros] %u poses, %u con parcial, %u con giros", (unsigned)nv, (unsigned)ns, (unsigned)nm); }
+#endif
+#endif
 #ifndef POSAVIEJA
     /* Lo mismo que la versión en C de abajo, con el VFPU: mezcla de los dos giros, giro normalizado a matriz (producto de sus dos matrices de 4x4),
      * escala propia, unión al padre, escala que no se hereda y paso a la posición de reposo. */
@@ -52,8 +74,11 @@ static int posa_viva(int c, u32 mo, int g)
     __asm__ volatile("lv.q C530,0(%0)\n" :: "r"(w3));
     for (int i = 0; i < n; i++, p0 += 8, p1 += 8) {
         if (hf && !hf[i]) continue;
+#ifndef SINGIROS
+        if (hay[i] & 4) __asm__ volatile("lv.q C500,0(%0)\n" :: "r"(qx[i])); else
+#endif
         __asm__ volatile("lv.s S520,0(%0)\nlv.s S521,4(%0)\nvs2i.p C500,C520\nvi2f.q C500,C500,0\n" :: "r"(p0));
-        if (u != 0) __asm__ volatile("lv.s S520,0(%0)\nlv.s S521,4(%0)\nvs2i.p C510,C520\nvi2f.q C510,C510,0\nvdot.q S520,C500,C510\nvmov.s S521,S531\nvcmp.s LT,S520,S533\nvcmovt.s S521,S532,0\n"
+        if (u != 0 && !(hay[i] & 4)) __asm__ volatile("lv.s S520,0(%0)\nlv.s S521,4(%0)\nvs2i.p C510,C520\nvi2f.q C510,C510,0\nvdot.q S520,C500,C510\nvmov.s S521,S531\nvcmp.s LT,S520,S533\nvcmovt.s S521,S532,0\n"
             "vscl.q C500,C500,S530\nvscl.q C510,C510,S521\nvadd.q C500,C500,C510\n" :: "r"(p1));
         __asm__ volatile("vdot.q S520,C500,C500\nvrsq.s S520,S520\nvscl.q C500,C500,S520\n"
             "vmov.q C000,C500[W,-Z,Y,X]\nvmov.q C010,C500[Z,W,-X,Y]\nvmov.q C020,C500[-Y,X,W,Z]\nvmov.q C030,C500[-X,-Y,-Z,W]\n"
@@ -79,6 +104,15 @@ static int posa_viva(int c, u32 mo, int g)
         if (hay[i] & 2) { M4 q = pose[i]; for (int a = 0; a < 3; a++) for (int b = 0; b < 3; b++) q.m[a][b] *= ep[i][a]; mul(&hueso[i], &q, &ibs[c][i]); }
         else mul(&hueso[i], &pose[i], &ibs[c][i]);
     }
+#endif
+#ifdef VEGIROS
+    { extern void log_hueso(u32, int, float *); extern void reg_vacia(void); static u32 cu, com, mal; static float peor; if (R32(mo + 0x64) && ++cu % 7 == 0) { int j = -1, G = 0, z = cu / 7 % 8; for (u32 q = R32(mo + 0x64); VALE(q); q = R32(q + 8)) { int b = R32(q + 4) >> 6 & 127; if (b < n && (!hf || hf[b])) { j = b; G = R8(q); if (!z--) break; } }
+        if (j >= 0) { float o[16], e = 0, l = 0; log_hueso(mo, G, o); for (int a = 0; a < 4; a++) for (int b = 0; b < 3; b++) { float x = pose[j].m[a][b] * (a == 3 ? 1024 : 1), d = fabsf(x - o[a * 4 + b]) / (a == 3 ? 1024 : 1); if (d > e) e = d; l += fabsf(o[a * 4 + b]); } com++; char md[120] = ""; for (u32 q = R32(mo + 0x64); VALE(q) && strlen(md) < 90; q = R32(q + 8)) snprintf(md + strlen(md), 24, "%d:%d:%.2f ", (int)(R32(q + 4) >> 6 & 127), R8(q + 3), *RF(q + 12)); if (e > .01f || e != e) { if (mal++ < 12) anota("[giros] distinto: u %.3f parcial %x modos %s clase %d hueso %d, %.3f (giro propio %d) nuestro %.2f %.2f %.2f juego %.2f %.2f %.2f", u, (unsigned)R32(mo + 0x60), md, *(s16 *)&R8(mo + 0xa6), j, e, hay[j], pose[j].m[0][0], pose[j].m[1][1], pose[j].m[3][0], o[0], o[5], o[12] / 1024), reg_vacia(); } else if (e > peor) peor = e;
+            if (com % 1000 == 0 || com == 20 || com == 200) anota("[giros] comparados %u huesos, %u distintos, peor de los iguales %.5f", (unsigned)com, (unsigned)mal, peor), reg_vacia(); } } }
+    /* lo mismo con las parciales: la tabla de la clase (+0x1c) dice qué articulación llega a cada hueso (el último de su cadena) */
+    { static u32 cp, mp, vv; static float pp; extern void log_hueso(u32, int, float *); u32 q = R32(mo + 0x60), T = R32(R32(mo + 0x24) + 0x1c); if (q && VALE(T)) { int N = R32(T); float pw = *RF(q + 8); for (int v = 0; v < 2 && N > 0 && N < 200; v++) { int G = vv++ % N; u32 ca = R32(T + 4 + G * 4); if (!VALE(ca)) continue; int j = R8(ca + 3 + *(u16 *)&R8(ca)); if (j >= n || (hf && !hf[j])) continue; int toca = 0; for (int k = j; k >= 0; k = h[k].padre) toca |= hay[k] & 4; if (!toca) continue;
+        float o[16], d = 0; log_hueso(mo, G, o); for (int a = 0; a < 4; a++) for (int k = 0; k < 3; k++) { float x = fabsf(pose[j].m[a][k] - o[a * 4 + k] * (a == 3 ? 1 / 1024.f : 1)); if (x > d) d = x; }
+        if (d > .01f) { if (mp++ < 12) anota("[giros] parcial distinta: clase %d hueso %d (propio %d), %.3f, u %.2f peso %.2f", *(s16 *)&R8(mo + 0xa6), j, hay[j], d, u, pw); } else if (d > pp) pp = d; if (++cp % 50 == 0) anota("[giros] parciales: %u comparadas, %u distintas, peor de las iguales %.5f", (unsigned)cp, (unsigned)mp, pp); } } }
 #endif
 #ifdef VEPANEL
     { static int v; if (R32(mo + 0x24) && *(s16 *)&R8(mo + 0xa6) == VEPANEL && v < 3) { v++; u32 pv = R32(mo + 0x78); anota("panel %06x: huesos %d u %.2f cuadros %06x %06x", (unsigned)mo, n, u, (unsigned)f[0], (unsigned)f[1]); for (int i = 0; i < n; i++) anota("  %d padre %d tr %.3f %.3f %.3f hay %d es %.3f %.3f %.3f ep %.3f %.3f %.3f pose %.3f %.3f %.3f ib %.3f %.3f %.3f | %.3f %.3f %.3f", i, h[i].padre, tr[i][0], tr[i][1], tr[i][2], hay[i], es[i][0], es[i][1], es[i][2], ep[i][0], ep[i][1], ep[i][2], pose[i].m[3][0], pose[i].m[3][1], pose[i].m[3][2], h[i].ib[9], h[i].ib[10], h[i].ib[11], h[i].ib[0], h[i].ib[4], h[i].ib[8]);
@@ -260,7 +294,7 @@ static void moviles(void)
         if (c < 0) continue;
         /* los últimos 16 metros antes de su distancia límite se va desvaneciendo */
         int al = resta < 16 ? resta * 8 : 128; al = al * R8(m + 0x23) >> 7; if (!al) continue;
-        if (al < 128 || fl & 0x200) { if (nt < 96) { tr[nt].m = m; tr[nt].c = c; tr[nt].d = d; tr[nt].al = al > 128 ? 128 : al; tr[nt++].r = esf[3]; continue; } if (R8(m + 0x23) < 128 || fl & 0x200) continue; }
+        if (al < 128 || fl & 0x200) { PIDE("transparentes", nt + 1, 96); if (nt < 96) { tr[nt].m = m; tr[nt].c = c; tr[nt].d = d; tr[nt].al = al > 128 ? 128 : al; tr[nt++].r = esf[3]; continue; } if (R8(m + 0x23) < 128 || fl & 0x200) continue; }
         un_movil(m, c, d, esf[3], 0);
     }
     if (nt) { sceGuAlphaFunc(GU_GREATER, 15, 255); for (int i = 0; i < nt; i++) un_movil(tr[i].m, tr[i].c, tr[i].d, tr[i].r, tr[i].al); sceGuAlphaFunc(GU_GREATER, 32, 255); sceGuBlendFunc(GU_ADD, GU_SRC_ALPHA, GU_ONE_MINUS_SRC_ALPHA, 0, 0); ult_tex = -1; }

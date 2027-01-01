@@ -25,11 +25,19 @@ int log_carga(const char *e)
     if (ok) tx_pone(1);
     return ok;
 }
-void log_mando(float x, float y, float rx, float ry, u32 bot, int primero) { mando(x, y, bot, primero); EF(MANDO + 0x100) = EF(MANDO + 0x140) = rx; EF(MANDO + 0x104) = EF(MANDO + 0x144) = ry; }
+void log_mando(float x, float y, float rx, float ry, u32 bot, int primero) {
+#ifdef LADOS      /* prueba: palanca a la derecha y a la izquierda; anota hacia qué lado de la cámara se mueve Ratchet (con niveles en espejo, al revés) */
+    { static int t; static float h0[2], d[2]; const float *h = &EF(HEROE), *c = &EF(0x166ec0); int f = t++ % 60; if (f == 0) { h0[0] = h[0]; h0[1] = h[1]; float X = h[0] - c[0], Y = h[1] - c[1], l = hypotf(X, Y); d[0] = Y / l; d[1] = -X / l; }
+      int s = t / 60 & 1 ? -1 : 1; x = f < 25 ? s : 0; y = rx = ry = 0; bot = 0; if (f == 24 && t / 60 < 12) anota("[lados] espejo %d, palanca %s: se mueve %.2f m a la derecha de la cámara", ram[0x15eeb4], s > 0 ? "derecha" : "izquierda", (h[0] - h0[0]) * d[0] + (h[1] - h0[1]) * d[1]); }
+#endif
+    mando(x, y, bot, primero); EF(MANDO + 0x100) = ram[0x15eeb4] ? -rx : rx; EF(MANDO + 0x140) = rx; EF(MANDO + 0x104) = EF(MANDO + 0x144) = ry; }
 void log_prueba(int i) { entrada(i); }
 /* Efectos: el juego apunta en dos listas las funciones que dibujan cada uno (estela de la llave, rayos, orbes, fuego). Se corren una vez por
  * imagen y sus rectángulos, que terminan todos en draw_world_quad, quedan en `log_cuadros`. */
 Cuadro log_cuadros[MAXC]; int log_ncuadros;
+#ifdef VETOPE
+int log_pide;
+#endif
 int log_en_menu, log_escena; u32 sust_001f9618(u32 textura) { return log_en_menu ? 0x3F03800 | textura | (u32)*(unsigned short *)(ram + 0x16d28c + textura * 16) << 26 : textura; }
 #ifndef MENU
 u32 sust_002a1e38(void) { return 0; }
@@ -51,7 +59,7 @@ static int tira_fuera(u32 n, u32 p)
 }
 u32 sust_001fde48(u32 n, u32 p, u32 col, u32 uv)
 {
-    static u32 tex, mz = 0x44, fi, cl = 5; u32 vi = 0; if (n < 3 || n > 1000 || tira_fuera(n, p)) return 0; if (log_nti >= MAXTI || log_ntv + n > MAXTV) { log_ti_falta++; return 0; }
+    static u32 tex, mz = 0x44, fi, cl = 5; u32 vi = 0; if (n < 3 || n > 1000 || tira_fuera(n, p)) return 0; PIDE("tiras", log_nti + 1, MAXTI); PIDE("puntos de tiras", log_ntv + n, MAXTV); if (log_nti >= MAXTI || log_ntv + n > MAXTV) { log_ti_falta++; return 0; }
     for (u32 k = 0, q = E32(0x161280) - 48; k < 24 && q - 0x100000 < 0x1e00000 && E32(q + 12) == 0x50000002 && E32(q + 20) == 0x10000000; k++, q -= 48) { u32 r_ = E32(q + 40); if (r_ > 127) break; u32 b = r_ == 6 ? 1 : r_ == 0x42 ? 2 : r_ == 8 ? 4 : 0; if (!b || vi & b) continue; vi |= b; if (b == 1) tex = E32(q + 32); else if (b == 2) mz = E32(q + 32), fi = E32(q + 36); else cl = E32(q + 32); }
 #ifdef VETIRA
     { static u32 vv[60]; static int nv; u32 h = tex << 16 ^ mz << 8 ^ n; int k = 0; while (k < nv && vv[k] != h) k++; if (k == nv && nv < 60) { vv[nv++] = h; anota("tira: %d puntos, textura %d, mezcla %02x fija %d, borde %x, vistos %d, color %08x, en %.1f %.1f %.1f", (int)n, (int)tex, (unsigned)mz, (int)fi, (unsigned)cl, (int)vi, (unsigned)E32(col), EF(p), EF(p + 4), EF(p + 8)); } }
@@ -75,13 +83,26 @@ u32 sust_00257f4c(u32 p, u32 sale)
 #undef AGUA_LOGICA
 #endif
 static u32 *marca_cuadro(int tam);
+/* ¿El cuadro puede verse? Con 2 m de margen: la cámara se mueve un poco entre este paso y la imagen */
+static int cuadro_ve(const float *e, const float *M)
+{
+    float a[3], b[3]; const float *z = e + 12; for (int k = 0; k < 3; k++) { a[k] = M ? M[k] * e[0] + M[4 + k] * e[1] + M[8 + k] * e[2] + M[12 + k] * e[3] : e[k]; b[k] = M ? M[k] * z[0] + M[4 + k] * z[1] + M[8 + k] * z[2] + M[12 + k] * z[3] : z[k]; }
+    const float *f = &EF(0x1670d0), *o = &EF(0x166ec0); float rd = 2, c[3], h = 0, l = 0, t = EF(0x16cbf0) * 4 / 3; for (int k = 0; k < 3; k++) rd += fabsf(a[k] - b[k]), c[k] = (a[k] + b[k]) * .5f - o[k], h += c[k] * f[k], l += c[k] * f[4 + k];
+    return h > -rd && fabsf(l) < (h > 0 ? h * t : 0) + rd * (1 + t);
+}
+#ifdef VENAVE
+static void mira_nave(void);
+#endif
 u32 sust_001fd1d8(u32 q, u32 m)
 {
     Cuadro *c;
 #ifdef MENU
     if (log_en_menu) { c = (Cuadro *)marca_cuadro(sizeof *c); } else
 #endif
-    { if (log_ncuadros >= MAXC) return 0; c = &log_cuadros[log_ncuadros++]; } const float *e = &EF(q), *M = m ? &EF(m) : 0; u32 a = E32(q + 0x88) & 255, af = (a >> 4 & 3) == 2 ? (E32(q + 0x8c) & 255) << 24 : 0; c->tex = E32(q + 0x78); c->mez = (a & 15) == 8 ? 1 : (a & 15) == 2 ? 2 : 0; c->fijo = E32(q + 0x70) & 1;
+#ifdef VETOPE      /* prueba: cuántos pide el juego por imagen */
+    { extern int log_pide; log_pide++; }
+#endif
+    { if (log_ncuadros >= MAXC || !cuadro_ve(&EF(q), m ? &EF(m) : 0)) return 0; c = &log_cuadros[log_ncuadros++]; } const float *e = &EF(q), *M = m ? &EF(m) : 0; u32 a = E32(q + 0x88) & 255, af = (a >> 4 & 3) == 2 ? (E32(q + 0x8c) & 255) << 24 : 0; c->tex = E32(q + 0x78); c->mez = (a & 15) == 8 ? 1 : (a & 15) == 2 ? 2 : 0; c->fijo = E32(q + 0x70) & 1;
     for (int i = 0; i < 4; i++, e += 4) { for (int k = 0; k < 3; k++) c->p[i][k] = M ? M[k] * e[0] + M[4 + k] * e[1] + M[8 + k] * e[2] + M[12 + k] * e[3] : e[k]; c->c[i] = E32(q + 0x40 + i * 4); if (af) c->c[i] = (c->c[i] & 0xFFFFFF) | af; c->uv[i][0] = EF(q + 0x50 + i * 8); c->uv[i][1] = EF(q + 0x54 + i * 8); }
     return 0;
 }
@@ -186,6 +207,12 @@ void log_efectos(void)
     { static u32 vi[80]; static int nv; for (int l = 0; l < 4; l++) for (u32 i = 0; i < E32(0x15f524 + l * 4) && i < 64; i++) { u32 f = E32(0x16d980 + l * 0x200 + i * 4); int k = 0; while (k < nv && vi[k] != f) k++; if (k == nv && nv < 80) { vi[nv++] = f; anota("lista %d pide %06x clase %d", l, (unsigned)f, *(s16 *)(ram + (E32(0x16d980 + l * 0x200 + 0x100 + i * 4) & 0x1ffffff) + 0xa6)); } } }
 #endif
     log_nti = log_ntv = 0; u32 cur = E32(0x161280); E32(0x161280) = E32(0x173f04);
+#ifdef VENAVE
+    mira_nave();
+#endif
+#ifdef VETOPE
+    { static int mx; extern int log_pide; if (log_pide > mx) { mx = log_pide; anota("[tope] el juego pide %d cuadros en una imagen (tope %d)", mx, MAXC); } log_pide = 0; static int mv; if (log_ncuadros > mv) { mv = log_ncuadros; anota("[tope] quedan %d tras descartar", mv); } }
+#endif
     log_ncuadros = 0; for (int li = 0; li < 4; li++) { int l = li ^ 2;      /* listas 2 y 3: antes de las plantas y de los personajes */
         u32 n = E32(0x15f524 + l * 4), f = 0x16d980 + l * 0x200; for (u32 i = 0; i < n && i < 64; i++) { u32 ob = E32(f + 0x100 + i * 4);
 #ifdef NAVE      /* prueba: qué función pide la nave guardada fuera del mapa y si su esqueleto quedó con punteros de la PS2 */
@@ -302,7 +329,7 @@ int log_fundido_escena(void) { float g = EF(0x15f4fc); return g <= 0 ? 0 : g >= 
 extern void log_nave(void);
 void log_prueba_f(int q) { if (q >= 10) { ram[0x13de48 + 8] = 1; if (q >= 20) ram[0x13de48 + 14] = 1; log_nave(); q %= 10; } if (q == 4) { extern void log_prueba_tienda(int); log_prueba_tienda(0); } 
 #ifdef LUGAR
-    if (q == 7) { static const float L_[3] = LUGAR; float *h = &EF(HEROE); u32 hm = E32(0x13f450 + 0x2080); for (int i = 0; i < 3; i++) h[i] = EF(hm + 0x10 + i * 4) = L_[i]; }
+    if (q == 7) { static const float L_[3] = { LUGAR }; float *h = &EF(HEROE); u32 hm = E32(0x13f450 + 0x2080); for (int i = 0; i < 3; i++) h[i] = EF(hm + 0x10 + i * 4) = L_[i]; }
 #endif
 #ifdef FINALJ      /* prueba del final del juego: el robot de Drek (clase 1422) ya vencido, en la fase FINALJ */
     if (q == 9) { u32 m = E32(0x160098); while (*(s16 *)(ram + m + 0xa6) != 1422) m += 0x100; ram[m + 0x20] = 27; E32(E32(m + 0x78) + 0x34c) = FINALJ; anota("robot en %06x", (unsigned)m); }
@@ -408,8 +435,22 @@ static void pon_vista(void)
     { static int n; static float pe; if (fabsf(an[12] - v[12]) + fabsf(an[13] - v[13]) + fabsf(an[14] - v[14]) < .5f) { n++; for (int i = 0; i < 20; i++) { float q = fabsf(an[i] - v[i]); if (i < 12) if (q > pe) { pe = q; static int w; if (w++ < 25) anota("[vista] %d: %.4f, el juego %.4f, distancia %.3f, modo %d, angulo fov %.3f", i, v[i], an[i], (fabsf(an[12] - v[12]) + fabsf(an[13] - v[13])) / 1024, (int)E32(0x15f6a8), t); } } if (n % 200 == 0) anota("[vista] %d comparados con la del juego, diferencia mayor %.5f", n, pe); } }
 #endif
 }
+#ifdef VENAVE
+/* Prueba (-DVENAVE=clase): mira de lado la nave con la estela más larga. Escribe la cámara antes de correr los efectos */
+static void mira_nave(void)
+{
+    static int z; static u32 f; u32 m = 0; int l = 0; for (u32 q = E32(0x160098); q < E32(0x1600a0) && ram[q + 0x20] != 255; q += 256) if (*(s16 *)(ram + q + 0xa6) == VENAVE && ram[q + 0x20] < 0x80) { int k = *(s16 *)(ram + E32(q + 0x78) + 0x320); if (k > l) l = k, m = q; }
+    if (z++ % 400 == 0 || !f) f = m; if (!f) return; u32 v = E32(f + 0x78); int k = *(s16 *)(ram + v + 0x320), c = *(s16 *)(ram + v + 0x322); const float *p = &EF(f + 0x10), *q = &EF(v + 0x20 + ((c - k + 1) & 15) * 16); if (z % 100 == 1) anota("[nave] tramos %d, largo %.1f m", k, hypotf(hypotf(p[0] - q[0], p[1] - q[1]), p[2] - q[2]));
+    float dx = p[0] - q[0], dy = p[1] - q[1], d = hypotf(dx, dy); if (d < .1f) return; dx /= d; dy /= d; float *o = &EF(0x166ec0), *M = &EF(0x1670d0), a[3] = { p[0] - dx * 9, p[1] - dy * 9, p[2] }; o[0] = a[0] + dy * 16; o[1] = a[1] - dx * 16; o[2] = a[2] + 3;
+    float F[3] = { a[0] - o[0], a[1] - o[1], a[2] - o[2] }, n = sqrtf(F[0] * F[0] + F[1] * F[1] + F[2] * F[2]), h = hypotf(F[0], F[1]); for (int i = 0; i < 3; i++) F[i] /= n; h /= n; float R[3] = { F[1] / h, -F[0] / h, 0 }, U[3] = { -F[0] * F[2] / h, -F[1] * F[2] / h, h }; for (int i = 0; i < 3; i++) M[i] = F[i], M[4 + i] = -R[i], M[8 + i] = U[i];
+    pon_vista();
+}
+#endif
 u32 log_cuadro(void) {
     pon_vista();
+#ifdef TRUCOS      /* prueba: enciende los trucos del juego, un bit por cada uno de gCheats */
+    for (int i = 0; i < 8; i++) ram[0x15eeb0 + i] = TRUCOS >> i & 1;
+#endif
 #ifdef DEMORA      /* prueba: cambia solo el tiempo, para saber si una diferencia viene del código o de la velocidad */
     for (volatile int z = 0; z < DEMORA; z++) ;
 #endif
@@ -771,6 +812,15 @@ void log_charla(int clase, u32 *b)
 #endif
 #ifdef CARRERA
 #include "carrera.h"
+#endif
+#ifdef ARMAS
+#include "armas.h"
+#endif
+#ifdef NANO
+#include "trucos.h"
+#endif
+#ifdef VEGIROS      /* la matriz de un hueso según el juego (get_moby_joint_matrices), para compararla con la del dibujo */
+void log_hueso(u32 m, int j, float *o) { static int z; z++; if (z < 3) { anota("[giros] pide %06x hueso %d", (unsigned)m, j); reg_vacia(); } static u8 g[128]; const u32 L = 0x110100; memcpy(g, ram + L, 128); E32(L) = j; arg_ps2[0] = L; arg_ps2[1] = L + 64; u32 an = E32(0x161280); juego(0x254fd8, m, 1); E32(0x161280) = an; arg_ps2[0] = arg_ps2[1] = 0; memcpy(o, ram + L + 64, 64); memcpy(ram + L, g, 128); if (z < 3) { anota("[giros] listo"); reg_vacia(); } }
 #endif
 /* Volver a un planeta: ver regreso.h. `mem` es memoria prestada de `tam` bytes. */
 #define REG_BASE E32(0x160098)

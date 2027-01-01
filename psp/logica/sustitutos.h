@@ -30,10 +30,12 @@ static void responde_sonido(void) { static u32 voz = 0x1000; u32 b = E32(0x15ed8
 /* Escribe el mando como lo deja la lectura del juego: palanca izquierda de -1 a 1 (y negativa es arriba) y botones de la PS2. */
 static void mando(float x, float y, u32 bot, int primero)
 {
+    /* Truco de niveles en espejo (gCheats[4]): izquierda y derecha cambian de lugar al jugar, pero no en los valores que leen los menús (+0x140 y +0x1c0) */
+    float xm = x; const int esp = ram[0x15eeb4]; if (esp) { x = -x; bot = (bot & ~0xA000u) | (bot & 0x8000) >> 2 | (bot & 0x2000) << 2; }
     u32 dir = (y < 0 ? 0x1000 : y > 0 ? 0x4000 : 0) | (x > 0 ? 0x2000 : x < 0 ? 0x8000 : 0), h = dir | bot, prev = primero ? 0 : E32(MANDO + 0x1a0), pr = primero ? 0 : E32(MANDO + 0x1b0);
-    EF(MANDO + 0x108) = EF(MANDO + 0x148) = x; EF(MANDO + 0x10c) = EF(MANDO + 0x14c) = y;
+    EF(MANDO + 0x108) = x; EF(MANDO + 0x148) = xm; EF(MANDO + 0x10c) = EF(MANDO + 0x14c) = y;
     E32(MANDO + 0x1ac) = prev; E32(MANDO + 0x1a0) = h; E32(MANDO + 0x1a4) = h & ~prev; E32(MANDO + 0x1a8) = prev & ~h; E32(MANDO + 0x1b0) = bot; E32(MANDO + 0x1b4) = bot & ~pr; E32(MANDO + 0x1b8) = pr & ~bot; E32(MANDO + 0x1bc) = pr;
-    E32(MANDO + 0x1c0) = h; E32(MANDO + 0x1c4) = h & ~prev; E32(MANDO + 0x1c8) = prev & ~h; E32(MANDO + 0x1d0) = !h; E32(MANDO + 0x1d4) = !dir; E32(MANDO + 0x1d8) = x || y; E32(MANDO + 0x348) = h;
+    E32(MANDO + 0x1c0) = h; E32(MANDO + 0x1c4) = h & ~prev; E32(MANDO + 0x1c8) = prev & ~h; if (esp) for (int k = 0; k < 3; k++) { u32 *q = &E32(MANDO + 0x1c0 + k * 4); *q = (*q & ~0xA000u) | (*q & 0x8000) >> 2 | (*q & 0x2000) << 2; } E32(MANDO + 0x1d0) = !h; E32(MANDO + 0x1d4) = !dir; E32(MANDO + 0x1d8) = x || y; E32(MANDO + 0x348) = h;
     /* Historial de 30 cuadros (rutina 0x268020 del juego): saltar, golpear y usar armas se deciden con esto y no con el estado del botón. */
     int i = *(short *)(ram + MANDO + 0x18e), n = E32(MANDO + 0x190); if (i < 0 || i > 29) i = 0; if (n < 0 || n > 30) n = 0;
     float mag = sqrtf(x * x + y * y), ang = mag ? atan2f(y, x) : 0; if (mag > 1) mag = 1; EF(MANDO + 0x2d0 + i * 4) = mag; EF(MANDO + 0x258 + i * 4) = ang;

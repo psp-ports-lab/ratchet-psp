@@ -139,8 +139,21 @@ def anon(text: str) -> str:
     return text
 
 
+def free_memory() -> int | None:
+    """Bytes that programs can still ask for, or None when the system does not tell."""
+    try:
+        if os.name == 'nt':
+            import ctypes
+            class Status(ctypes.Structure): _fields_ = [('size', ctypes.c_uint32), ('load', ctypes.c_uint32)] + [(k, ctypes.c_uint64) for k in ('phys', 'phys_free', 'page', 'page_free', 'virt', 'virt_free', 'ext')]
+            s = Status(); s.size = ctypes.sizeof(s)
+            return min(s.page_free, s.phys_free * 3 // 2) if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(s)) else None
+        m = {k: int(v.split()[0]) << 10 for k, v in (l.split(':') for l in Path('/proc/meminfo').read_text().splitlines()) if v.split()}
+        return m['MemAvailable'] + m.get('SwapFree', 0) // 2
+    except (OSError, ValueError, KeyError, AttributeError): return None
+
+
 class Build:
-    def __init__(self, tree: Path, log: Path, env, jobs): self.tree, self.log, self.env, self.jobs, self.lock = tree, log, env, jobs, threading.Lock()
+    def __init__(self, tree: Path, log: Path, env, jobs): self.tree, self.log, self.env, self.jobs, self.lock, self.alone = tree, log, env, jobs, threading.Lock(), threading.Lock()
 
     def note(self, name, text):
         with self.lock, open(self.log, 'a', encoding='utf-8') as f: f.write(f'\n===== {name}\n{anon(text)}')
@@ -149,16 +162,22 @@ class Build:
         """One tool, once: its mark is only left when it finishes well."""
         mark = self.tree / 'done' / re.sub(r'\W+', '_', name)
         if mark.exists(): return
-        t = time.time(); p = subprocess.run([str(c) for c in cmd], cwd=self.tree, env={**self.env, **env}, stdin=subprocess.DEVNULL, capture_output=True, text=True, encoding='utf-8', errors='replace')
-        self.note(f'{name} ({time.time() - t:.0f} s)', p.stdout + p.stderr)
+        def go():
+            t = time.time(); p = subprocess.run([str(c) for c in cmd], cwd=self.tree, env={**self.env, **env}, stdin=subprocess.DEVNULL, capture_output=True, text=True, encoding='utf-8', errors='replace')
+            self.note(f'{name} ({time.time() - t:.0f} s)', p.stdout + p.stderr); return p
+        p = go()
+        if p.returncode and 'MemoryError' in p.stderr + p.stdout:      # the computer ran out of memory: the ones that failed try again one by one
+            with self.alone: say(f'  {name}: not enough memory, trying again'); time.sleep(20); p = go()
         if p.returncode: raise BuildError(f'This step failed: {name}\n' + anon('\n'.join((p.stdout + p.stderr).splitlines()[-12:])) + f'\n\nThe full log is in {anon(str(self.log))}')
         mark.touch()
 
     def tool(self, name, script, *a, **env): self.run(name, sys.executable, f'psp/tools/{script}.py', *a, **env)
 
-    def together(self, *calls):
-        """Independent steps, several at a time. The first failure stops the ones that have not started."""
-        with ThreadPoolExecutor(self.jobs) as x:
+    def together(self, *calls, each=0):
+        """Independent steps, several at a time. The first failure stops the ones that have not started. each: memory one of them needs, in GB."""
+        jobs = self.jobs; free = free_memory() if each else None
+        if free is not None and (fit := max(1, int((free / (1 << 30) - 1) / each))) < jobs: jobs = fit; say(f'  {jobs} at a time, to fit in the memory of this computer')
+        with ThreadPoolExecutor(jobs) as x:
             fs = [x.submit(c) for c in calls]
             try:
                 for f in fs: f.result()
@@ -268,7 +287,7 @@ def main():
 
     say('3/7 Starting each planet to get its memory (a few minutes)'); boot(b, elf, iso)
     say('4/7 Translating the code of the game')
-    b.tool('program code 0', 'programa', 0); b.together(*[lambda n=n: b.tool(f'program code {n}', 'programa', n) for n in LEVELS if n])
+    b.tool('program code 0', 'programa', 0); b.together(*[lambda n=n: b.tool(f'program code {n}', 'programa', n) for n in LEVELS if n], each=2)
 
     say('5/7 Converting models, textures, sound and screens (the longest step)'); o = 'out'
     def model(n): b.tool(f'models {n}', 'convierte', iso, n, f'work/nivel{n}.bin', 'todas', 3); heat(b, n)

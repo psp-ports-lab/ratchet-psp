@@ -144,7 +144,10 @@ static void vertice(u32 lo, int dibuja)
     static const u8 N[8] = { 1, 2, 2, 3, 3, 3, 2, 1 }; if (ncola < N[prim]) return;
     if (dibuja) {
         int cap = (gsr[0][0] >> 4 & 1) && en_marco_grande() && ncap1 > ncap0 && ((u32)gs_tex0 & 0x3fff) == marco; if (cap && !es_captura) { es_captura = 1; if (nod >= max_ord) nod--; Orden *o = &od[nod++]; memset(o, 0, sizeof *o); o->v0 = nvg; o->que = 9; } else if (!cap) { cierra_prim(); if (prim && prim != 7) pide_orden(prim); }
-        if (prim == 6) { cola[0].c = cola[1].c; pon_vg(0); pon_vg(1); } else if (prim == 1 || prim == 2) { pon_vg(0); pon_vg(1); } else if (prim >= 3 && prim < 6) { pon_vg(0); pon_vg(1); pon_vg(2); }
+        if (prim == 6) { cola[0].c = cola[1].c;
+#define CAMBIA(e) { float z_ = cola[0].e; cola[0].e = cola[1].e; cola[1].e = z_; }
+            if (cola[0].x > cola[1].x) { CAMBIA(x) CAMBIA(u) } if (cola[0].y > cola[1].y) { CAMBIA(y) CAMBIA(v) }      /* dibujado al revés (el mapa de los niveles en espejo), la PSP gira la textura en vez de voltearla */
+            pon_vg(0); pon_vg(1); } else if (prim == 1 || prim == 2) { pon_vg(0); pon_vg(1); } else if (prim >= 3 && prim < 6) { pon_vg(0); pon_vg(1); pon_vg(2); }
     }
     if (prim == 3 || prim == 1 || prim == 6 || !prim) ncola = 0; else if (prim == 2) { cola[0] = cola[1]; ncola = 1; } else if (prim == 5) { cola[1] = cola[2]; ncola = 2; }
 }

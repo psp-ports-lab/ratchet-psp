@@ -313,7 +313,7 @@ suman unos 9.000 cuadros sin fallas. Los tiempos de PPSSPP no valen; los de la c
 Para que el modo jugable no caiga en código sin traducir, el intérprete de la PC jugó al azar en las tres situaciones y las funciones que usó entraron en la
 traducción (1.110 en total). Si aun así falta alguna, se anota en `logica.txt` y vuelve al inicio.
 
-Falta en la imagen: HUD, partículas, sombras, agua, animaciones parciales y giros de articulaciones que el juego suma a la pose (la mirada, por ejemplo). Sin sonido.
+Falta en la imagen: HUD, partículas, sombras y agua. Sin sonido. (De esa etapa: todo eso ya está; las animaciones parciales y los giros llegaron en la 0.2.2.)
 
 ## Mejoras de velocidad
 
@@ -1051,3 +1051,26 @@ Un jugador automático para los cuatro desafíos grandes: las carreras de Rilgar
 ## Explosiones a cuadritos (0.2)
 
 Con pantalla de 16 bits el GE suma el tramado en cada pasada. Con muchas chispas encimadas el fuego quedaba como un tablero de ajedrez. `tramado()` lo apaga mientras se dibujan las partículas y las tiras.
+
+## Giros de articulaciones, trucos y armas (0.2.2)
+
+- **Lo que no se dibujaba.** El juego arma la pose en tres capas: los dos cuadros de la animación, las animaciones parciales (`Moby` +0x60: el brazo que apunta mientras las piernas corren) y los giros
+  por articulación (+0x64: la mirada de Ratchet, las antenas y orejas, torretas que apuntan, cabezas grandes). `posa_viva` solo hacía la primera. La lógica sí las tenía todas, así que los disparos
+  salían bien y solo la imagen estaba mal. Pasaba en todas las versiones anteriores.
+- **Cómo.** Antes del cálculo con el VFPU se recorren las dos listas y solo los huesos tocados se calculan en C (`qx`); el resto sigue igual. Las entradas guardan la dirección de su hueso en la memoria
+  rápida de la PS2 (64 bytes por hueso), que en el port es 0x02000000.
+- **Comprobación.** `-DVEGIROS` le pide al juego la matriz de cada hueso (0x254fd8) y la compara con la dibujada; lo anota en `pasos.txt`. En los niveles 1, 3 y 8: error de 0,0001 a 0,002 en casi todos.
+  Pasa de 0,01 en menos del 1 %, con un máximo visto de 0,04 (4 cm en una antena o un brazo). `-DSINGIROS` vuelve a lo anterior.
+- **Trucos.** `gCheats` está en 0x15eeb0, un byte por truco. Cabezas grandes: dependían de lo de arriba. Niveles en espejo: el juego ya volteaba la imagen, pero la palanca iba al revés; en la PS2 el cambio
+  de lado lo hace la lectura del mando, que aquí es propia (`mando()` y `log_mando`). Los menús leen los valores sin cambiar. Prueba: `-DTRUCOS=máscara -DLADOS`.
+- **Armas.** `-DARMAS=clase` (`psp/junto/armas.h`) da las 19 armas y aparatos, normales y dorados, dispara cada uno frente a un blanco vivo, anota munición, usos y bajas y saca dos fotos.
+- **Estelas y efectos que faltaban.** El truco de estelas largas alarga las de las naves de Rilgar y Pokitaru (de 5 a 16 tramos). No se veían ni las normales: `log_cuadros` aceptaba 200 cuadros por imagen
+  y el juego pide más en 10 planetas aun sin trucos (822 en el 14, 705 en el 10, 465 en Rilgar), así que lo que venía después se perdía. Ahora `cuadro_ve` descarta lo que no entra en la cámara y el tope
+  es 900 (`MAXC`, `MAXE` 1300). Van con índices (108 bytes por cuadro en vez de 144) y si la lista del GE está por llenarse se dejan de dibujar. Falta medir en la consola cuánto cuesta.
+  Prueba: `-DVETOPE` anota cuántos pide, `-DVENAVE=79` mira de lado una nave de Rilgar.
+- **Otros topes.** `PIDE()` (con `-DVETOPE`) anota lo máximo que se pide de cada lista: transparentes, sombras, líneas, tiras, puntos de tiras y agua. Con bots en los 19 planetas sobra lugar en todas menos dos:
+  Batalia pedía más de 6.500 puntos de tiras y entraban 6.400 (ahora 9.600), y en Hoven cabían 15 estanques y el planeta tiene 17 (`AGV` 11.560, entran 20).
+- **Memoria del armador.** Traducir un planeta gasta 1,9 GB de la PC. Con 8 a la vez hacían falta 15 GB y se caía con `MemoryError` en el paso 4. `together(each=2)` corre los que caben en la memoria libre y `run` reintenta de a uno.
+- **Invencible con nanotech.** Con el truco la bola se recoge con la vida llena y da 10 segundos (`-DNANO=clase`, `psp/junto/trucos.h`). Estaba bien.
+- **Mapa en espejo.** El juego dibuja el mapa de derecha a izquierda y la PSP, con un rectángulo así, gira la textura 90 grados en vez de voltearla. `gs.h` ordena las esquinas. Los viajes y las escenas ya
+  salían bien.
