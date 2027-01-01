@@ -48,14 +48,6 @@ static void particulas(void)
         }
     }
 }
-/* Sombra redonda en el suelo que el juego buscó debajo de cada personaje (height_min + 0.2): más chica y clara cuanto más alto está. */
-static struct { float p[3], r; u32 c; } som[48];
-static void sombra_de(u32 m, float radio, float d)
-{
-    float lo = *RF(m + 0x84), hi = *RF(m + 0x88); const float *p = RF(m + 0x10); if (hi <= lo || d > 40) return; PIDE("sombras", nsom + 1, 48); if (nsom >= 48) return;
-    float z = m == R32(0x1414d0) ? lo + .12f : lo + .2f, h = p[2] - z; if (h < -.6f || h > 16) return; if (h < 0) h = 0; float f = 1 - h / 8; if (f < .25f) f = .25f; if (radio > 1.5f) radio = 1.5f;
-    som[nsom].p[0] = p[0]; som[nsom].p[1] = p[1]; som[nsom].p[2] = z + .04f; som[nsom].r = radio * .75f * f; som[nsom++].c = (u32)(150 * f) << 24 | 0x808080;
-}
 /* Recorte por CPU de triángulos grandes: la PSP descarta entero el que, partido por el plano cercano, se sale de su espacio de 4096 puntos (el agua
  * junto a la cámara desaparecía). Cinco planos: por delante de la cámara y a menos de 4 veces la profundidad hacia cada lado; lo visible llega a menos de 1. */
 static float re_b[5][4];      /* cada plano: normal y constante */
@@ -90,6 +82,7 @@ static int re_tira(const VTira *v, int nv, const u16 *ix, int n, int doble)
     }
     RE_SUELTA(); return 1;
 }
+#include "sombras.h"
 #ifdef AGUA
 #include AGUA
 #endif
@@ -148,7 +141,7 @@ static void efectos(void)
     agua();
 #endif
     ncj = nln = 0; memset(cab_e, -1, sizeof cab_e); static const float X[3] = { 1, 0, 0 };
-    for (int i = 0; i < nsom; i++) { float a[3] = { som[i].r, 0, 0 }, b[3] = { 0, som[i].r, 0 }; rect(nep, 0, som[i].c, som[i].p, a, b); } int n0 = ncj;
+    so_dibuja(); int n0 = ncj;
     int ns = R32(0x15f534); for (int i = 0; i < ns && i < 32; i++) { const float *s = RF(0x16e180 + i * 32); float a[3] = { s[3], 0, 0 }, b[3] = { 0, s[3], 0 }; rect(nep, 0, 0x96808080, s, a, b); }
     particulas(); int n1 = ncj;
     for (int i = 0; i < log_ncuadros; i++) { const Cuadro *q = log_cuadros + i; Caja *c = caja_n(nep + q->tex, q->mez); if (!c) break; c->fijo = q->fijo; for (int j = 0; j < 4; j++) c->v[j] = (VE){ q->uv[j][0], q->uv[j][1], alfa2(q->c[j], 1), q->p[j][0], q->p[j][1], q->p[j][2] }; }

@@ -189,8 +189,28 @@ void log_mano(int paso)
     { u32 h = 0x13f450; anota("  botones %04x apretados %04x | heroe estado %02x modo %d, antes %02x | elegido %d pendiente %d guardado %d repone %d | fuerza %d sinelegir %d sinuso %d esconde %d %d", (unsigned)E32(MANDO + 0x1a0), (unsigned)E32(MANDO + 0x1a4), (unsigned)E32(h + 0x2084), (int)E32(h + 0x208c), (unsigned)E32(h + 0x2090), (int)E32(h + 0x20d4), (int)E32(h + 0x20b8), (int)E32(h + 0x20f0), (int)E32(h + 0x210c), ram[h + 0x20a6], ram[h + 0x20a7], ram[h + 0x20ac], ram[h + 0x20ae], ram[h + 0x20af]); }
 }
 static void limpia_listas(void) { E32(0x15f524) = E32(0x15f528) = E32(0x15f52c) = E32(0x15f530) = E32(0x15f534) = 0; }
+/* El suelo bajo quien tiene sombra, para inclinarla (junto/sombras.h): un rayo hacia abajo con los mismos filtros que usa el juego. Ratchet en cada imagen; de los demás, uno por turno. */
+static void juego(u32 f, u32 a, u32 b);
+static void log_rayo_suelo(Suelo *s)
+{
+    u32 m = s->m; const u32 L = 0x110100, C = 0x173f40; s->vale = 0; if (m < E32(0x160098) || m >= E32(0x1600a0) || ram[m + 0x20] >= 128 || !(EF(m + 0x88) > 0)) return;
+    for (int i = 0; i < 3; i++) EF(L + i * 4) = EF(L + 16 + i * 4) = i < 2 ? EF(m + 0x10 + i * 4) : EF(m + 8) * (1 / 1024.f); EF(L + 24) -= 8; E32(L + 12) = E32(L + 28) = 0; EF(C + 0x28) = -1e9f; arg_ps2[0] = 34; juego(0x1efff0, L, L + 16); arg_ps2[0] = 0;
+    float n[3], l = 0, z = EF(C + 0x28); for (int i = 0; i < 3; i++) n[i] = EF(C + 0x40 + i * 4), l += n[i] * n[i]; l = l > 0 ? 1 / sqrtf(l) : 0; if (n[2] < 0) l = -l; for (int i = 0; i < 3; i++) n[i] *= l;
+    s->x = EF(m + 0x10); s->y = EF(m + 0x14); if (n[2] > .5f && n[2] < 1.01f && z > EF(m + 0x84) - 1 && z < EF(m + 0x88) + 1) { s->vale = 1; s->z = z; memcpy(s->n, n, 12); }
+}
+static void log_mira_suelo(void)
+{
+    static int va; const u32 L = 0x110100, C = 0x173f40; u32 h = E32(0x1414d0), an = E32(0x161280); u8 g[32], c[96]; memcpy(g, ram + L, 32); memcpy(c, ram + C, 96); int otro = 0;
+    for (int i = 0; i < SUELOS; i++) if (log_suelos[i].m == h) log_rayo_suelo(log_suelos + i);
+    for (int i = 0; i < SUELOS && !otro; i++) { va = (va + 1) % SUELOS; Suelo *s = log_suelos + va; if (!s->m || s->m == h || s->im != log_suelo_im) continue; float x = s->x - EF(s->m + 0x10), y = s->y - EF(s->m + 0x14); if (s->vale && x * x + y * y < .09f) continue; log_rayo_suelo(s); otro = 1; }
+    log_suelo_im++; E32(0x161280) = an; memcpy(ram + L, g, 32); memcpy(ram + C, c, 96);
+#ifdef VESOMBRA
+    { static int q; if (q++ % 100 == 0) { int v = 0, k = 0; float in = 1; for (int i = 0; i < SUELOS; i++) if (log_suelos[i].m && log_suelos[i].im + 1 == log_suelo_im) { k++; if (log_suelos[i].vale) { v++; if (log_suelos[i].n[2] < in) in = log_suelos[i].n[2]; } } anota("[sombra] a la vista %d, con suelo %d, el mas inclinado %.3f", k, v, in); reg_vacia(); } }
+#endif
+}
 void log_efectos(void)
 {
+    log_mira_suelo();
 #ifdef AGUA
     ag_inicia();
 #ifdef AG_MAR

@@ -12,10 +12,12 @@ static void ge_termina(int id) { dib_t_fin = us(); }
  * parciales de +0x60 (un brazo que apunta mientras las piernas corren) y los giros de +0x64 (la mirada, las torretas, las cabezas grandes). */
 #ifndef POSAVIEJA
 /* Huesos que hacen falta para dibujar la malla g de la clase c: los de sus partes y los que los sostienen. El modelo lejano usa bastantes menos. */
-static u8 *hace_falta(int c, int g, int n, const Hueso *h)
+static u32 so_lista(u32 m, int *filas); static u32 so_video; static int so_k;
+static u8 *hace_falta(int c, int g, int n, const Hueso *h, u32 mo)
 {
     static u8 *hf[512]; static const void *de; if (de != B) { memset(hf, 0, sizeof hf); de = B; } u32 q = c * 2 + (g != K[c].m[0]); if (q >= 512) return 0; if (hf[q]) return hf[q];
     u8 *u = malloc(n); if (!u) return 0; memset(u, 0, n); for (int z = 0; z < 2; z++) { int g2 = z ? K[c].metal : g; if (g2 == 0xFFFF) break; const Parte *p = (Parte *)(B + M[g2].partes); for (int i = 0; i < M[g2].np; i++, p++) for (int j = 0; j < (p->cero & 1 ? 1 : p->nh); j++) for (int b = p->h[j]; b >= 0 && b < n && !u[b]; b = h[b].padre) u[b] = 1; }      /* los del modelo y los del metal */
+    { int fi = 0; u32 q_ = so_lista(mo, &fi); for (int k = 0; q_ && k < fi;) { const u8 *z = &R8(q_ + k * 16); int j0 = *z ? *(u16 *)(z + 4) : *(int *)(z + 4), j1 = *z ? *(u16 *)(z + 6) : j0; if (*z > 1) break; for (int t = 0; t < 2; t++) for (int b = t ? j1 : j0; b >= 0 && b < n && !u[b]; b = h[b].padre) u[b] = 1; if (z[1]) break; k += *z ? 3 : 2; } }      /* y los de la sombra */
     return hf[q] = u;
 }
 #endif
@@ -33,7 +35,7 @@ static int posa_viva(int c, u32 mo, int g)
     float u = *RF(mo + 0x54), w2[2]; if (!(u >= 0 && u <= 1)) u = 0; if (f[0] == f[1]) u = 0; w2[0] = 1 - u; w2[1] = u;
     const float *re = RF(R32(pc + 0x18)); memset(hay, 0, n);
 #ifndef POSAVIEJA
-    const u8 *hf = hace_falta(c, g, n, h); static const float cte[4] __attribute__((aligned(16))) = { 1 / 1024.f, 1 / 1024.f, 1 / 1024.f, 0 };
+    const u8 *hf = hace_falta(c, g, n, h, mo); static const float cte[4] __attribute__((aligned(16))) = { 1 / 1024.f, 1 / 1024.f, 1 / 1024.f, 0 };
     __asm__ volatile("lv.q C530,0(%0)\n" :: "r"(cte)); for (int i = 0; i < n; i++) __asm__ volatile("ulv.q C500,0(%1)\nvmul.q C500,C500,C530\nvmov.q C500,C500[X,Y,Z,1]\nsv.q C500,0(%0)\n" :: "r"(tr[i]), "r"(re + i * 4) : "memory");
 #else
     for (int i = 0; i < n; i++) { tr[i][0] = re[i * 4] * (1 / 1024.f); tr[i][1] = re[i * 4 + 1] * (1 / 1024.f); tr[i][2] = re[i * 4 + 2] * (1 / 1024.f); }
@@ -171,7 +173,7 @@ static void escena_ordenada(void)
 }
 static int ult_tex; static void pon_tex(int t) { if (t == 0xFFFF) t = C->ntex; if (t != ult_tex) { sceGuCallList(ltex[t]); ult_tex = t; dib_binds++; } }
 
-static void sombra_de(u32 m, float radio, float d); static int nsom;
+static void sombra_de(u32 m, int n); static int nso, so_nv, so_np, so_gr, so_ch;
 /* Dibuja un objeto móvil. `tras`: su transparencia (+0x23) es menor que 0x80: la estela de la llave, lo que se desvanece. Van al final. */
 static int niebla;
 static float orig[3];      /* los móviles se ponen respecto a la cámara: el GE guarda 16 bits de precisión y a 260 metros del origen eran saltos de 4 mm */
@@ -261,19 +263,19 @@ static void un_movil(u32 m, int c, float d, float radio, int tras)
         float mat[12] = { R[0] * e, R[1] * e, R[2] * e, R[4] * sy, R[5] * sy, R[6] * sy, R[8] * e, R[9] * e, R[10] * e, p[0] - orig[0], p[1] - orig[1], p[2] - orig[2] };
         int g = k->m[d - radio > R8(m + 0x72) && k->corte < 255]; Malla *q = &M[g]; if (!q->np) return;
         if (ordenado) { int f = d + radio > niebla_ini; if (f != niebla) { if (f) sceGuEnable(GU_FOG); else sceGuDisable(GU_FOG); niebla = f; } }
-        if (fl & 0x400) sombra_de(m, radio, d); dib_moviles++; n_vert += q->nv; n_obj++;
+        dib_moviles++; n_vert += q->nv; n_obj++;
         luz_de(m, tras ? tras * 2 - 1 : 255); if (tras) { if (fl & 0x200) sceGuBlendFunc(GU_ADD, GU_SRC_ALPHA, GU_FIX, 0, 0xFFFFFF); else sceGuBlendFunc(GU_ADD, GU_SRC_ALPHA, GU_ONE_MINUS_SRC_ALPHA, 0, 0); }
-        if (!k->nj) { modelo(mat); if (ordenado) { const Parte *P = (Parte *)(B + q->partes); for (int i = 0; i < q->np; i++) parte_movil(P + i, geo[p0[g] + i], tras); if (!tras) metal(m, c, mat, d - radio); } else sceGuCallList(sub[g]); USA(g); return; }
+        if (!k->nj) { if (fl & 0x400 && d < 40) { static const M4 U = {{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, 0, 0, 1}}}; pose[0] = U; sombra_de(m, 1); } modelo(mat); if (ordenado) { const Parte *P = (Parte *)(B + q->partes); for (int i = 0; i < q->np; i++) parte_movil(P + i, geo[p0[g] + i], tras); if (!tras) metal(m, c, mat, d - radio); } else sceGuCallList(sub[g]); USA(g); return; }
 #ifdef COMPARAPOSA
         compara_posa(c, m, g);
 #endif
-        u32 t = us(); if (pose_guardada(m, g, d, k->nj)) ; else if (!posa_viva(c, m, g)) { t_pose += us() - t; return; } else guarda_pose(m, g, d, k->nj);
+        u32 t = us(); if (pose_guardada(m, g, d, k->nj)) ; else if (!posa_viva(c, m, g)) { t_pose += us() - t; return; } else { guarda_pose(m, g, d, k->nj); if (fl & 0x400 && d < 40) sombra_de(m, k->nj); }
         t_pose += us() - t; n_pose++; USA(g); if (ordenado) { partes_piel(g, mat, tras); if (!tras) metal(m, c, mat, d - radio); return; } modelo(mat); Parte *P = (Parte *)(B + q->partes);
         for (int i = 0; i < q->np; i++) { for (int j = 0; j < P[i].nh; j++) sceGuBoneMatrix(j, (ScePspFMatrix4 *)&hueso[P[i].h[j]]); sceGuCallList(subp[g][i]); }
 }
 static void moviles(void)
 {
-    pg_im++; nsom = 0; { M4 v = mv; v.m[3][0] = v.m[3][1] = v.m[3][2] = 0; sceGuSetMatrix(GU_VIEW, (ScePspFMatrix4 *)&v); memcpy(orig, ojo, 12); }
+    pg_im++; nso = so_nv = so_np = so_gr = so_ch = 0; { M4 v = mv; v.m[3][0] = v.m[3][1] = v.m[3][2] = 0; sceGuSetMatrix(GU_VIEW, (ScePspFMatrix4 *)&v); memcpy(orig, ojo, 12); }
     u32 a = R32(0x160098), fin = R32(0x1600a0); dib_moviles = 0; ult_tex = -1; niebla = 1; static struct { u32 m; int c, al; float d, r; } tr[96]; int nt = 0; luces_moviles(1);
     /* primero los objetos fijos del nivel y, desde *0x16009c, los que crea el juego: llave, tornillos, pedazos, disparos. El estado 255 cierra la lista. */
     for (u32 m = a; m < fin && m < 0x2000000; m += 0x100) {
@@ -447,7 +449,7 @@ void dib_cielo(int tarde) { cielo_tarde = tarde; }
 void dib_color(int bits)
 {
     static u32 l[256] __attribute__((aligned(64))); static const ScePspIMatrix4 D = { { -4, 0, -3, 1 }, { 2, -2, 3, -1 }, { -3, 1, -4, 0 }, { 3, -1, 2, -2 } };
-    int c = bits == 16; psm = c ? GU_PSM_5650 : GU_PSM_8888; PANT[1] = c ? 0x44000 : 0x88000; video_ini = c ? 0xCC000 : 0x154000;
+    int c = bits == 16; psm = c ? GU_PSM_5650 : GU_PSM_8888; PANT[1] = c ? 0x44000 : 0x88000; video_ini = c ? 0xCC000 : 0x154000; so_video = video_ini; video_ini += 0x10000;
     sceGuStart(GU_DIRECT, l); sceGuDrawBufferList(psm, 0, ANCHO); sceGuDepthBuffer((void *)(c ? 0x88000 : 0x110000), ANCHO); if (c) { sceGuSetDither(&D); sceGuEnable(GU_DITHER); } else sceGuDisable(GU_DITHER); sceGuFinish(); en = "color"; espera();
 }
 /* Texto encima de la imagen k, ya terminada. */
@@ -466,7 +468,7 @@ void dib_arma(int k)
     for (int i = 0; i < 3; i++) { float f = fx[i], u = fu[i]; fx[i] = f * .985f - u * .17f; fu[i] = u * .985f + f * .17f; }
 #endif
     ejes();
-    sceGuStart(GU_SEND, lista[k]); sceGuDrawBufferList(psm, (void *)PANT[k], ANCHO); pon_nitidez(); u32 t0 = us(); if (ordenado) escena_ordenada(); else { escena(CIELO | TERR | TIES | SHRUB, 0); dib_binds = dib_piezas = 0; } u32 t1 = us(); moviles(); u32 t2 = us(); efectos(); u32 t3 = us(); dib_t[0] += t1 - t0; dib_t[1] += t2 - t1; dib_t[2] += t3 - t2; if (hud_ps2) hud_ps2(); marcador(k); escena_une(); { int n = sceGuFinish() / 4; if (n > (int)dib_lista) dib_lista = n; if (n > NLISTA - ESC_SAL) { anota("LISTA DESBORDADA %d", n); sceKernelSleepThread(); } } sceKernelDcacheWritebackAll();
+    so_k = k; sceGuStart(GU_SEND, lista[k]); sceGuDrawBufferList(psm, (void *)PANT[k], ANCHO); pon_nitidez(); u32 t0 = us(); if (ordenado) escena_ordenada(); else { escena(CIELO | TERR | TIES | SHRUB, 0); dib_binds = dib_piezas = 0; } u32 t1 = us(); moviles(); u32 t2 = us(); efectos(); u32 t3 = us(); dib_t[0] += t1 - t0; dib_t[1] += t2 - t1; dib_t[2] += t3 - t2; if (hud_ps2) hud_ps2(); marcador(k); escena_une(); { int n = sceGuFinish() / 4; if (n > (int)dib_lista) dib_lista = n; if (n > NLISTA - ESC_SAL) { anota("LISTA DESBORDADA %d", n); sceKernelSleepThread(); } } sceKernelDcacheWritebackAll();
     dib_poses = n_pose; dib_objetos = n_obj; dib_vert = n_vert; dib_t_poses = t_pose;
 }
 #ifdef MENU
@@ -480,7 +482,7 @@ static void cartel_titulo(const void *im, const void *pal, float x, float y, flo
 void dib_arma_titulo(int k, int actores, const void *logo, int al, const void *letra, const void *pal, int al2, int negro)
 {
     static float ab; float v = *RF(0x16cbf0); if (v != ab) abertura(ab = v); const float *m = RF(0x1670d0); memcpy(ojo, RF(0x166ec0), 12); for (int i = 0; i < 3; i++) { fx[i] = m[i]; fr[i] = -m[4 + i]; fu[i] = m[8 + i]; } ejes();
-    sceGuStart(GU_SEND, lista[k]); sceGuDrawBufferList(psm, (void *)PANT[k], ANCHO); pon_nitidez(); escena_ordenada(); if (actores) moviles();
+    so_k = k; sceGuStart(GU_SEND, lista[k]); sceGuDrawBufferList(psm, (void *)PANT[k], ANCHO); pon_nitidez(); escena_ordenada(); if (actores) moviles();
     sceGuDisable(GU_FOG); sceGuDisable(GU_LIGHTING); sceGuDisable(GU_DEPTH_TEST); sceGuDisable(GU_CULL_FACE); sceGuDisable(GU_CLIP_PLANES); sceGuDisable(GU_ALPHA_TEST); sceGuDisable(GU_FRAGMENT_2X); sceGuEnable(GU_BLEND); sceGuBlendFunc(GU_ADD, GU_SRC_ALPHA, GU_ONE_MINUS_SRC_ALPHA, 0, 0);
     sceGuEnable(GU_TEXTURE_2D); sceGuTexFunc(GU_TFX_MODULATE, GU_TCC_RGBA); sceGuTexFilter(GU_LINEAR, GU_LINEAR); sceGuTexWrap(GU_CLAMP, GU_CLAMP); sceGuTexScale(1, 1); sceGuTexOffset(0, 0);
     cartel_titulo(logo, 0, 236, 16, 256, 128, al); cartel_titulo(letra, pal, 160, 368, 192, 96, al2);
@@ -494,7 +496,7 @@ int dib_estaciones(int e, float *p) { if (p) memcpy(p, B + C->est + e * 12, 12);
 /* Sin lógica: los personajes en su sitio, con la animación que trae el nivel convertido. */
 void dib_arma_quieto(int k, float t)
 {
-    sceGuStart(GU_SEND, lista[k]); sceGuDrawBufferList(psm, (void *)PANT[k], ANCHO); escena_ordenada(); luces(1); ult_tex = -1;
+    so_k = k; sceGuStart(GU_SEND, lista[k]); sceGuDrawBufferList(psm, (void *)PANT[k], ANCHO); escena_ordenada(); luces(1); ult_tex = -1;
     const Inst *o = I + C->nin[0] + C->nin[1] + C->nin[2], *fin = o + C->nin[3];
     for (; o < fin; o++) {
         if (o->oc != 0xFFFF && !(ve[o->oc >> 3] >> (o->oc & 7) & 1)) continue; float d = entra(o->e, o->dist); if (d < 0) continue;

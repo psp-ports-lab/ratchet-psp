@@ -1074,3 +1074,15 @@ Con pantalla de 16 bits el GE suma el tramado en cada pasada. Con muchas chispas
 - **Invencible con nanotech.** Con el truco la bola se recoge con la vida llena y da 10 segundos (`-DNANO=clase`, `psp/junto/trucos.h`). Estaba bien.
 - **Mapa en espejo.** El juego dibuja el mapa de derecha a izquierda y la PSP, con un rectángulo así, gira la textura 90 grados en vez de voltearla. `gs.h` ordena las esquinas. Los viajes y las escenas ya
   salían bien.
+
+## Sombras con la forma del personaje (0.2.3, `junto/sombras.h`)
+
+- **Antes:** una mancha redonda bajo cada personaje. En la PS2 la sombra es la silueta de la pose, caída según la luz.
+- **Datos.** Cada clase guarda, justo antes de su esqueleto (+0x14), tantas filas de 16 bytes como dice su +0xf: esferas (tipo 0, 32 bytes) y cápsulas (tipo 1, 48 bytes) pegadas a sus huesos. Ratchet tiene 21 cápsulas.
+  La luz sale de 0x1aef00 (la fila la elige +0xbd del objeto: la de Ratchet es la 1) y las alturas del suelo de +0x84 y +0x88. Se achica en los últimos 8 metros de su alcance (+0x7f, casi siempre 24).
+- **PS2.** Estira cada pieza a lo largo de la luz, cuenta caras en el alfa de la pantalla y oscurece un 25 % (32 de 128) lo que queda dentro. La pantalla de 16 bits de la PSP no tiene dónde contar.
+- **Aquí.** Las siluetas se dibujan en una textura de 256 x 128 en la memoria de video (64 KB: 4 de 64 puntos y 16 de 32) y cada una va en un rectángulo sobre el suelo que multiplica lo que hay por 0,75.
+  Encimar piezas no oscurece dos veces. La lógica busca con rayos el suelo bajo cada uno (`log_mira_suelo`: Ratchet en cada imagen y uno de los demás por turno, solo si se movió) y el rectángulo toma esa inclinación.
+- **Diferencias:** en un escalón o un borde la sombra no se dobla.
+- **Memoria:** los puntos de las siluetas van en memoria fija (12 KB; Gemlik con 16 personajes pide algo más de 2.000 puntos). Con `malloc` no salía ninguna sombra en Quartu ni en el Veldin final, porque ahí ya no queda memoria libre. Pokitaru vuelve a 6.400 puntos de tiras; los 9.600 son solo de Batalia.
+- Pruebas: `-DSO_TONO=0xFF10E0E0` la pinta fuerte para verla y `-DVESOMBRA` anota el suelo y cuándo falta.
