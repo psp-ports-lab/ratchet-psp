@@ -188,7 +188,14 @@ void log_mano(int paso)
     anota("mano %d: objeto %d, estado %08x, moby %06x clase %d estado %d, animacion %d, modo %d", paso, (int)v[0], (unsigned)v[1], (unsigned)m, (int)(v[2] & 0xffff), (int)(v[2] >> 16), m ? ram[m + 0x53] : -1, (int)E32(0x13f450 + 0x20ac));
     { u32 h = 0x13f450; anota("  botones %04x apretados %04x | heroe estado %02x modo %d, antes %02x | elegido %d pendiente %d guardado %d repone %d | fuerza %d sinelegir %d sinuso %d esconde %d %d", (unsigned)E32(MANDO + 0x1a0), (unsigned)E32(MANDO + 0x1a4), (unsigned)E32(h + 0x2084), (int)E32(h + 0x208c), (unsigned)E32(h + 0x2090), (int)E32(h + 0x20d4), (int)E32(h + 0x20b8), (int)E32(h + 0x20f0), (int)E32(h + 0x210c), ram[h + 0x20a6], ram[h + 0x20a7], ram[h + 0x20ac], ram[h + 0x20ae], ram[h + 0x20af]); }
 }
-static void limpia_listas(void) { E32(0x15f524) = E32(0x15f528) = E32(0x15f52c) = E32(0x15f530) = E32(0x15f534) = 0; }
+#ifdef VEMIRA
+static int vm_pide, vm_hud;
+#define VM_PASO() { if (E32(0x169200)) vm_pide++; static int z_; if (++z_ % 300 == 0) anota("[mira] pasos con mira %d, marcadores %d, modo %d; pedido: textura %d, color %08x, objeto %06x, llamada desde %08x, cuenta %d", vm_pide, vm_hud, (int)E32(0x15f6a8), (int)E32(0x169140 + 24), (unsigned)E32(0x169140 + 20), (unsigned)E32(0x169140 + 32), (unsigned)E32(0x169140 + 204), (int)E32(0x169140 + 192)); }
+#else
+#define VM_PASO()
+#endif
+static void limpia_listas(void) { VM_PASO() E32(0x169200) = 0;      /* miras de las armas: las de este paso */
+    E32(0x15f524) = E32(0x15f528) = E32(0x15f52c) = E32(0x15f530) = E32(0x15f534) = 0; }
 /* El suelo bajo quien tiene sombra, para inclinarla (junto/sombras.h): un rayo hacia abajo con los mismos filtros que usa el juego. Ratchet en cada imagen; de los demás, uno por turno. */
 static void juego(u32 f, u32 a, u32 b);
 static void log_rayo_suelo(Suelo *s)
@@ -542,7 +549,8 @@ NADA_(sust_00250e88) NADA_(sust_00250fc0) NADA_(sust_00250b08) NADA_(sust_00250e
 /* Los créditos del final: el juego pasa las imágenes y arma los textos; la imagen la pinta dibujo.h */
 u32 sust_0029add8(void) { esc_pide(0x29add8, 0, 0); return 0; } u32 log_dia; u32 sust_001fc508(u32 a) { log_dia = a; return 0; }
 int log_dia_paso(void) { E32(0x15f4f8)++; E32(0x15f6bc) = 0; juego(0x29afb8, 0, 0); if (E32(0x15f6a8) == 7) return 1; log_escena = 0; log_dia = 0; E32(0x1517d8) = cd_antes[2]; anota("fin de los creditos en %d", *(s16 *)(ram + 0x15f706)); return 0; }
-void log_dia_dibuja(void) { u32 an = E32(0x161280); log_en_menu = 1; E32(0x161280) = log_hud[0] = E32(0x173f04); E32(0x15f6bc) = 0; juego(0x1f92e8, 0, 0); log_hud[1] = E32(0x161280); E32(0x161280) = an; log_en_menu = 0; }
+u32 log_marca_n, log_hud_corte[3];      /* la lista lleva cuatro tramos: destello de pantalla, miras y destello de lente, marcador y velos. Aquí, dónde empieza cada uno: marcador, velos, miras */
+void log_dia_dibuja(void) { u32 an = E32(0x161280); log_en_menu = 1; E32(0x161280) = log_hud[0] = E32(0x173f04); E32(0x15f6bc) = 0; juego(0x1f92e8, 0, 0); log_hud[1] = E32(0x161280); log_hud_corte[0] = log_hud_corte[1] = log_hud_corte[2] = 0; E32(0x161280) = an; log_en_menu = 0; }
 static u32 *marca_menu(u32 que, int qw) { u32 *p = (u32 *)(ram + E32(0x161280)); p[0] = 0x10000000 | qw; p[1] = 0; p[2] = 0x4D4F4259; p[3] = que; E32(0x161280) += 16 + qw * 16; return p + 4; }
 static void marca_camara(u32 *p) { p[1] = E32(0x13e600); p[2] = E32(0x13e604); p[3] = E32(0x16cb40 + 0xb0); p[4] = E32(0x16cb40 + 0xb4); p[5] = p[6] = p[7] = 0; memcpy(p + 8, ram + 0x166ec0, 16); memcpy(p + 12, ram + 0x1670d0, 48); }
 static u32 *marca_cuadro(int tam) { u32 *p = marca_menu(3, 6 + (tam + 15) / 16); p[0] = 0; marca_camara(p); return p + 24; }
@@ -723,6 +731,12 @@ int log_tienda_dibuja(void)
 void log_menu_dibuja(void) { int av = E32(0x15f6a8) == 4; juego(0x2781d8, av, 0); if (av) juego(0x2018e0, 0, 0); log_cadena[1] = E32(0x161280); }
 /* El marcador del juego: una vez por imagen, después de los pasos. Entre 1f93e0 y 1f94f8, como en su propio cuadro. */
 u32 log_hud[2];
+static u32 velo_fix = 0x80;
+static void juego_registro(u32 cual_, u32 val_) { u32 *q = (u32 *)(ram + E32(0x161280)); q[0] = 0x10000002; q[1] = q[2] = 0; q[3] = 0x50000002; q[4] = 0x8001; q[5] = 0x10000000; q[6] = 0xE; q[7] = 0; q[8] = val_; q[9] = velo_fix; q[10] = cual_; q[11] = 0; E32(0x161280) += 48; }      /* un registro del GS, como 0x2a1e38 */
+#ifndef VEAGUA
+#define VEAGUA      /* prueba: -DVEAGUA="||1" pinta siempre el tinte de bajo el agua */
+#endif
+static void velo_ps2(u32 c) { arg_ps2[0] = c >> 16 & 255; arg_ps2[1] = c >> 24; juego(0x1fa3d0, c & 255, c >> 8 & 255); arg_ps2[0] = arg_ps2[1] = 0; }
 void log_hud_arma(void)
 {
     
@@ -730,7 +744,25 @@ void log_hud_arma(void)
     { static int n; if (++n == 100) { E32(0x179510 + 0x30) = 1; juego(0x203f20, PIDEAYUDA, 80); anota("ayuda: pide %d, estado %d", (int)E32(0x179510 + 0x24), (int)E32(0x179510)); } }
 #endif
     u32 an = E32(0x161280); log_en_menu = 1; E32(0x161280) = log_hud[0] = E32(0x173f04); juego(0x1f93e0, 0, 0); { u32 *q = (u32 *)(ram + E32(0x161280)); q[0] = 0x30000003; q[1] = 0x1c2870; q[2] = 0; q[3] = 0x50000003; E32(0x161280) += 16; }      /* registros del GS de siempre (vu1_gs_regs_alt) */
-    juego(0x23b8e0, 0, 0); juego(0x204dc8, 0, 0); juego(0x1f9f58, 0, 0); if (E32(0x15f6a8) == 2 && E32(0x15ef40)) juego(0x1f9da0, 0, 0); juego(0x1f94f8, 0, 0); if (log_aviso) juego(0x2018e0, 0, 0); log_hud[1] = E32(0x161280); E32(0x161280) = an; log_en_menu = 0;
+    /* lo que el cuadro de la PS2 (0x1f8940) pone delante del mundo y detrás del marcador: destello de lente (suma) y miras de las armas */
+    { u8 vis[80]; memcpy(vis, ram + 0x16cdc0, 80); juego(0x1f71c8, 0, 0); memcpy(ram + 0x16cdc0, vis, 80);      /* la matriz con la que el juego lleva un punto del mundo a la pantalla (0x166dc0) */
+      /* destello del disparo cargado de Clank gigante y del centinela de Quartu (0x1fa2f8): color y mezcla */
+#ifdef VEDESTELLO      /* prueba: color del destello */
+      E32(0x15f430 + 4) = VEDESTELLO; E32(0x15f430 + 8) = 0x48; E32(0x15f430 + 12) = 0;
+#endif
+      if (E32(0x15f430 + 4) >> 24) { if (E32(0x15f430 + 8) | E32(0x15f430 + 12)) { velo_fix = E32(0x15f430 + 12) & 255; juego_registro(66, E32(0x15f430 + 8) & 255); velo_fix = 0x80; } velo_ps2(E32(0x15f430 + 4)); juego_registro(66, 0x44); }
+      log_hud_corte[2] = E32(0x161280); juego_registro(66, 0x48); juego(0x1edc00, 0, 0); juego_registro(66, 0x44);
+#ifdef VEMIRA      /* prueba: qué miras pide el juego */
+      { static int v; vm_hud++; int c_ = E32(0x169200); if (c_ && v++ % 15 == 0) { u32 q_ = 0x169140; anota("[mira] %d: textura %d, color %08x, tamano %.2f, clase %d, en el mundo %d (%.1f %.1f %.1f)", c_, (int)E32(q_ + 24), (unsigned)E32(q_ + 20), EF(q_ + 16), *(s16 *)(ram + E32(q_ + 32) + 0xa6), EU16(q_ + 36), EF(q_), EF(q_ + 4), EF(q_ + 8));  } if (E32(0x167140 + 4) == 1 && EF(0x167140 + 8) > 0) { static int z; if (z++ < 5) anota("[mira] destello de lente"); } }
+#endif
+#ifdef VEMARCA      /* prueba: una marca verde sobre cada uno de los tres objetos más cercanos de esa clase */
+      { u32 q_ = 0x169140, n_ = 0; for (u32 m = E32(0x160098); m < E32(0x1600a0) && ram[m + 0x20] != 255 && n_ < 1; m += 256) if (*(s16 *)(ram + m + 0xa6) == VEMARCA && ram[m + 0x20] < 0x80 && hypotf(EF(m + 0x10) - EF(HEROE), EF(m + 0x14) - EF(HEROE + 4)) < 25) { u32 k = q_ + n_++ * 48; memcpy(ram + k, ram + m + 0x10, 16); EF(k + 16) = .7f; E32(k + 20) = 0xFF0FFF0F; E32(k + 24) = 35; EF(k + 28) = 0; E32(k + 32) = m; EU16(k + 36) = 1; EU16(k + 38) = 0; EF(k + 40) = 1.5707963f; E32(k + 44) = 2; } E32(q_ + 192) = n_; log_marca_n = n_ == 1; }
+#endif
+      if (E32(0x169200)) juego(0x1ee3c0, 0, 0); } log_hud_corte[0] = E32(0x161280);
+    juego(0x23b8e0, 0, 0); juego(0x204dc8, 0, 0); juego(0x1f9f58, 0, 0); if (E32(0x15f6a8) == 2 && E32(0x15ef40)) juego(0x1f9da0, 0, 0); juego(0x1f94f8, 0, 0); if (log_aviso) juego(0x2018e0, 0, 0); log_hud_corte[1] = E32(0x161280);
+    /* y los colores sobre toda la imagen: el azul de estar bajo el agua, el fundido a blanco y los velos. El fundido a negro lo pone dib_arma */
+    juego_registro(66, 0x44); if (E32(0x167114) VEAGUA) velo_ps2(E32(0x1612c0)); { float b = EF(0x15f500); if (b > 0) velo_ps2((u32)((b > 1 ? 1 : b) * 128) << 24 | 0xFFFFFF); } if (E32(0x15f40c) && E32(0x15f410)) juego(0x1fa178, 0, 0);
+    log_hud[1] = E32(0x161280); E32(0x161280) = an; log_en_menu = 0;
 #ifdef VEHUD
     { static int n; if (++n % 40 == 0) { char z[200]; int l = 0; for (int i = 0; i < 13; i++) l += snprintf(z + l, sizeof z - l, " %x/%d/%d", (int)E32(0x17dd50 + i * 0x90), (int)E32(0x17dd50 + i * 0x90 + 0x6c), (int)E32(0x17dd50 + i * 0x90 + 0x7c)); u32 *q = &E32(0x17dd50 + 0x90); anota("vida: dibuja %x x %d y %d w %d h %d id %x valor %x max %d meta %d fades %08x dato %x modo %d estado %d", (int)q[6], (int)q[20], (int)q[21], (int)q[22], (int)q[23], (int)q[25], (int)q[3], (int)q[2], (int)q[30], (unsigned)q[28], (int)q[32], (int)E32(0x13f450 + 0x22a8), (int)E32(0x15f8d0)); anota("hud %d: %06x a %06x ayuda %d, salta %d barra %d%s", n, (unsigned)log_hud[0], (unsigned)log_hud[1], (int)E32(0x179510), (int)E32(0x17e608), (int)E32(0x15f504), z); } }
 #endif

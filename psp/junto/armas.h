@@ -17,14 +17,22 @@ void log_armas(float *x, float *y, u32 *b)
     if (oro) E32(0x15ef20) = E32(0x15efa0) = 1;      /* la dorada, en modo desafío */
     if (k == 0) {
         if (!oro) juego(0x002618d8, a, 1); ram[AR_ORO + a] = oro; E32(AR_BALA + a * 4) = 20; if (a == 24) ram[H + 0x1ff5] = 1, E32(0x13f450 + 0x20b8) = 10; else log_elige(a); memset(hay, 0, sizeof hay); memset(est, 0, sizeof est); nn = 0;
-        u32 m = ar_blanco(); if (m) { float q[3] = { EF(m + 0x10) + 5, EF(m + 0x14), EF(m + 0x18) + .5f }; log_lleva(q); EF(HEROE + 0x18) = 3.14159f; }
+        u32 m = ar_blanco();
+#if defined VEMIRA && !defined VEBLANCO
+        m = 0;
+#endif
+        if (m) { float q[3] = { EF(m + 0x10) + 5, EF(m + 0x14), EF(m + 0x18) + .5f }; log_lleva(q); EF(HEROE + 0x18) = 3.14159f; }
         return; }
     if (k == 1) { v0 = ar_vivos(); b0 = E32(AR_BALA + a * 4); u0 = E32(AR_USO + a * 4); for (u32 q = E32(0x160098); q < E32(0x1600a0) && ram[q + 0x20] != 255; q += 256) { int c = *(s16 *)(ram + q + 0xa6); if (c >= 0 && c < 2048) hay[c >> 3] |= 1 << (c & 7); } }
     if (k > 30) {
         for (u32 q = E32(0x160098); q < E32(0x1600a0) && ram[q + 0x20] != 255; q += 256) { int c = *(s16 *)(ram + q + 0xa6); if (ram[q + 0x20] < 0x80 && c >= 0 && c < 2048 && !(hay[c >> 3] >> (c & 7) & 1)) { hay[c >> 3] |= 1 << (c & 7); if (nn < 24) nue[nn++] = c; } }
         int e = E32(H + 0x2084); if (e >= 0 && e < 256) est[e >> 3] |= 1 << (e & 7);
-        u32 m = ar_blanco(); if (m && k % 40 == 31) EF(HEROE + 0x18) = atan2f(EF(m + 0x14) - EF(HEROE + 4), EF(m + 0x10) - EF(HEROE));
+        u32 m = ar_blanco(); if (m && k % 40 == 31 && k < 180) EF(HEROE + 0x18) = atan2f(EF(m + 0x14) - EF(HEROE + 4), EF(m + 0x10) - EF(HEROE));
         *b = k < 190 ? (k % 40 < 4 ? 0x20 : 0) : k < 330 ? 0x20 : 0; }
+#ifdef VEMIRA      /* en primera persona: ahí salen las miras */
+    *b = k > 30 ? VEMIRA | (k > 260 && k % 40 < 6 ? 0x20 : 0) : 0;
+ if (k > 180 && k % 30 == 5) anota("[mira] arma %d k %d: estado %d, modo del heroe %x, 20ac %d, mano %d clase %d, modo %d", a, k, (int)E32(H + 0x2084), *(u16 *)(ram + E32(H + 0x2080) + 0x34), ram[H + 0x20ac], (int)E32(H + 0x10b4), E32(H + 0x12b0) ? *(s16 *)(ram + E32(H + 0x12b0) + 0xa6) : -1, (int)E32(0x15f6a8));
+#endif
     if (k == 75 || k == 260) log_quefoto = a * 10 + oro * 2 + (k > 100), log_pidefoto = 1;
     if (k < 420) return;
     char p[120] = "", s[120] = ""; for (int j = 0; j < nn; j++) snprintf(p + strlen(p), sizeof p - strlen(p), " %d", nue[j]); for (int j = 0; j < 256; j++) if (est[j >> 3] >> (j & 7) & 1) snprintf(s + strlen(s), sizeof s - strlen(s), " %x", j);

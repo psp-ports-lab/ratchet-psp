@@ -50,7 +50,20 @@ typedef struct { int modo, sel, n; Fila f[40]; const char *dice; } Menu; extern 
 typedef struct { int integrado, vida, vida_max, tornillos, bombas, balas, arma, antes, gira, fps, pausa, opcion, fin, tiempo, muertes, negro, aviso_t; float fps_v; const char *aviso; } Marcador; extern Marcador dib_m; extern int dib_pila, dib_nota_t; extern char dib_nota[64]; extern int dib_rend, dib_nit, dib_grande, dib_ver, log_mando_modo, op_cuadros, op_zona, dib_subt; u32 log_cara(u32 b); void log_botones(u32 b, float *rx, float *ry, u32 *sal), log_camara_sigue(float x, float y, float *rx, float ry, u32 b); int log_en_mapa(void); void *dib_aparta(u32 n);
 void log_datos(int *vida, int *vida_max, int *tornillos); void log_puntos(void *memoria); int log_punto_control(int primero); void log_vuelve(void); extern const u32 log_punto_tam;
 extern volatile u32 dib_t_fin; extern u32 dib_poses, dib_objetos, dib_vert, dib_t_poses, dib_moviles, dib_binds, dib_piezas;
-extern u32 log_dia; int log_dia_paso(void); void log_dia_dibuja(void); void dib_arma_dia(int); int log_tienda_abierta(void), log_tienda_paso(void), log_tienda_dibuja(void); void log_tienda_abre(void); void log_prueba_tienda(int); extern float log_fundido; int log_idioma(void), log_menu_pendiente(void), log_menu_solo(void), log_aviso_paso(void), log_modo(void); extern u32 log_hud[2]; void log_hud_arma(void), dib_hud_memoria(void); extern u32 log_cadena[2], log_fondo; extern int log_fondo_pide, log_fondo_falta, log_viaje_a; void log_menu_abre(int estado); int log_menu_puede(void); int log_menu_paso(void); void log_menu_dibuja(void), log_menu_listo(void); void dib_arma_menu(int k);      /* menús originales */
+/* Las sombras pintadas en el terreno están en memoria que el dibujo recicla: se leen aparte al cargar (junto/manchas.h). */
+#if NIVEL == 0
+#define MA_TAM 31744
+#elif NIVEL == 1
+#define MA_TAM 27648
+#elif NIVEL == 2
+#define MA_TAM 11264
+#elif NIVEL == 11
+#define MA_TAM 5120
+#endif
+#ifdef MA_TAM
+extern u8 log_ma[MA_TAM];
+#endif
+extern u32 log_dia, log_hud_corte[3]; int log_dia_paso(void); void log_dia_dibuja(void); void dib_arma_dia(int); int log_tienda_abierta(void), log_tienda_paso(void), log_tienda_dibuja(void); void log_tienda_abre(void); void log_prueba_tienda(int); extern float log_fundido; int log_idioma(void), log_menu_pendiente(void), log_menu_solo(void), log_aviso_paso(void), log_modo(void); extern u32 log_hud[2]; void log_hud_arma(void), dib_hud_memoria(void); extern u32 log_cadena[2], log_fondo; extern int log_fondo_pide, log_fondo_falta, log_viaje_a; void log_menu_abre(int estado); int log_menu_puede(void); int log_menu_paso(void); void log_menu_dibuja(void), log_menu_listo(void); void dib_arma_menu(int k);      /* menús originales */
 #ifdef EXPLORA
 void dib_camara(const float *p, float yaw, float pitch), dib_arma_quieto(int k, float t); int dib_estaciones(int e, float *p);
 #endif

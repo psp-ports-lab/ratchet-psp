@@ -83,6 +83,10 @@ static int re_tira(const VTira *v, int nv, const u16 *ix, int n, int doble)
     RE_SUELTA(); return 1;
 }
 #include "sombras.h"
+#ifdef MA_TAM
+#define MANCHAS
+#include "manchas.h"
+#endif
 #ifdef AGUA
 #include AGUA
 #endif
@@ -141,6 +145,11 @@ static void efectos(void)
     agua();
 #endif
     ncj = nln = 0; memset(cab_e, -1, sizeof cab_e); static const float X[3] = { 1, 0, 0 };
+#ifdef MANCHAS
+#ifndef SINMANCHAS
+    manchas();
+#endif
+#endif
     so_dibuja(); int n0 = ncj;
     int ns = R32(0x15f534); for (int i = 0; i < ns && i < 32; i++) { const float *s = RF(0x16e180 + i * 32); float a[3] = { s[3], 0, 0 }, b[3] = { 0, s[3], 0 }; rect(nep, 0, 0x96808080, s, a, b); }
     particulas(); int n1 = ncj;

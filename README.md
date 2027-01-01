@@ -100,7 +100,7 @@ The story, levels and difficulty are the ones of the original. **Options > PSP**
 
 - The intro, the films, the menus, the ship and the 19 planets.
 - Weapons, gadgets, shops, scenes played by the game engine, music, voices and saving.
-- Original lighting, water, chrome reflections and moving skies, with their stars. Explosions and lamps light up the ground and walls around them, depending on height and slope as on PS2. Characters cast a shadow with the shape of their pose.
+- Original lighting, water, chrome reflections and moving skies, with their stars. Explosions and lamps light up the ground and walls around them, depending on height and slope as on PS2. Characters cast a shadow with the shape of their pose. Weapon sights show up in first person, and the picture turns blue underwater.
 
 All 19 planets have run on a real PSP-2000 in an automatic tour that visits several places of each one. Only a few have been played by hand.
 

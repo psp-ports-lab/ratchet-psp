@@ -224,14 +224,17 @@ static void subt_escala(int escena)
 }
 static int lee_cadena(u32 ini, u32 fin)
 {
-    u32 p = ini, pila[2]; int np = 0, n = 0; if (R32(fin - 0) != 0x70000000) { R32(fin) = 0x70000000; R32(fin + 4) = R32(fin + 8) = R32(fin + 12) = 0; }
+    u32 p = ini, pila[2]; int np = 0, n = 0;
     for (; n < 40000; n++) {
+        if (p == fin && !np) break;      /* lo que sigue puede ser otro tramo de la misma lista: no se escribe nada ahí */
         if (p >= 0x1fffff0 || p & 15) { anota("menu: cadena mala en %x", (unsigned)p); break; } const u32 *t = (u32 *)&R8(p); u32 q = t[0] & 0xffff, id = t[0] >> 28 & 7, a = t[1] & 0x1ffffff, dat = p + 16, sig = p + 16 + q * 16;
         if (t[2] == MARCA) { cierra_prim(); int que = t[3]; if (nod >= max_ord) nod--; Orden *o = &od[nod++]; memset(o, 0, sizeof *o); o->que = que; o->obj = p + 16; s16 r[4] = { gsr[0x40][0] & 0x7ff, gsr[0x40][0] >> 16 & 0x7ff, gsr[0x40][1] & 0x7ff, gsr[0x40][1] >> 16 & 0x7ff }; memcpy(o->rec, r, 8); p = sig; continue; }
         if (id == 0 || id == 3 || id == 4) { dat = a; sig = p + 16; } else if (id == 2) sig = a; else if (id == 5) { if (np < 2) pila[np++] = sig; sig = a; } else if (id == 6) { if (!np) id = 7; else sig = pila[--np]; }
         vif(t + 2, 2, p + 8); if (q && dat + q * 16 <= 0x2000000) vif((u32 *)&R8(dat), q * 4, dat); if (id == 7 || id == 0) break; p = sig;
     }
-    cierra_prim(); if (hud_crece & 2) subt_escala(hud_crece & 4); if (hud_crece & 1) hud_escala(); if (nod > tod0 && en_marco_grande()) sale_ordenes(tod0, nod, &TODA); return n;
+    cierra_prim();
+    if (hud_crece & 8) for (int i = tod0; i < nod; i++) for (int j = 0; j < od[i].nv; j++) { VG *v = vg + od[i].v0 + j; v->x = 256 + (v->x - 256) * .75f; }      /* miras y destellos van sobre el mundo, que aquí se ve 4/3 más ancho que en la PS2 */
+    if (hud_crece & 2) subt_escala(hud_crece & 4); if (hud_crece & 1) hud_escala(); if (nod > tod0 && en_marco_grande()) sale_ordenes(tod0, nod, &TODA); return n;
 }
 /* Guarda la imagen que se ve (fondo del menú) y prepara la memoria de trabajo. */
 static void menu_abre(int k)
@@ -255,9 +258,23 @@ static void gs_deja(void)
 static u8 *hud_m;
 static void hud_gs(void)
 {
+#ifdef VEGRANDE      /* prueba: marcador grande sin pasar por los ajustes */
+    dib_grande = VEGRANDE;
+#endif
+#ifdef SINCORTE
+    log_hud_corte[0] = log_hud_corte[1] = 0;
+#endif
     enum { HO = 500, HV = 5000 }; if (!hud_m || log_hud[0] == log_hud[1]) return;
     Orden *o0 = od; VG *v0 = vg; Subida *s0 = sb; int n0 = nsb; static int hn; od = (Orden *)hud_m; vg = (VG *)(od + HO); sb = (Subida *)(vg + HV); max_ord = HO; max_vg = HV; nsb = hn; static u32 reg[128][2]; static int ya; u32 mg = marco_grande;
-    if (!ya) { ya = 1; reg[0x40][0] = 511 << 16; reg[0x40][1] = 447 << 16; reg[0x18][0] = 28672; reg[0x18][1] = 29184; } memcpy(gsr, reg, sizeof gsr); marco_grande = 0; gs_empieza(); { int md = log_modo(), es = md == 2 || md == 6; hud_crece = log_dia ? 0 : es ? dib_subt ? 6 : 0 : (dib_grande ? 1 : 0) | (dib_subt == 2 ? 2 : 0); } int n = lee_cadena(log_hud[0], log_hud[1]); hud_crece = 0;
+    if (!ya) { ya = 1; reg[0x40][0] = 511 << 16; reg[0x40][1] = 447 << 16; reg[0x18][0] = 28672; reg[0x18][1] = 29184; } memcpy(gsr, reg, sizeof gsr); marco_grande = 0; gs_empieza(); { int md = log_modo(), es = md == 2 || md == 6; hud_crece = log_dia ? 0 : es ? dib_subt ? 6 : 0 : (dib_grande ? 1 : 0) | (dib_subt == 2 ? 2 : 0); } int cr = hud_crece; hud_crece = 0; int n = 0; if (log_hud_corte[0]) { n = lee_cadena(log_hud[0], log_hud_corte[2]); tod0 = nod; hud_crece = 8; n += lee_cadena(log_hud_corte[2], log_hud_corte[0]); } 
+#ifdef VEMARCA
+    { static int c; extern u32 log_marca_n; if (c++ % 40 == 0 && nvg && log_marca_n) { const float *p = RF(0x169140); float e[3] = { p[0] - ojo[0], p[1] - ojo[1], p[2] - ojo[2] }, d = e[0] * fx[0] + e[1] * fx[1] + e[2] * fx[2], X = 0, Y = 0; int k = od[tod0].nv, k0 = od[tod0].v0; for (int i = tod0; i < nod; i++) for (int j = 0; j < od[i].nv; j++) { VG *v = vg + od[i].v0 + j; X += v->x; Y += v->y; } X /= nvg; Y /= nvg; (void)k; (void)k0;
+        anota("[marca] juego %.0f %.0f, port %.0f %.0f, hondo %.1f", X * 480 / 512, Y * 272 / 448, 240 + 240 * (e[0] * fr[0] + e[1] * fr[1] + e[2] * fr[2]) / (d * TX), 136 - 136 * (e[0] * fu[0] + e[1] * fu[1] + e[2] * fu[2]) / (d * TY), d); } }
+#endif
+    tod0 = nod; hud_crece = cr; n += lee_cadena(log_hud_corte[0] ? log_hud_corte[0] : log_hud[0], log_hud_corte[1] ? log_hud_corte[1] : log_hud[1]); hud_crece = 0; tod0 = nod; if (log_hud_corte[1]) n += lee_cadena(log_hud_corte[1], log_hud[1]);
+#ifdef VEGRANDE
+    { static int c; if (c++ % 100 == 50) { anota("[grande] crece %d, modo %d, tramo desde %d de %d", cr, log_modo(), tod0, nod); for (int i = 0; i < nod && i < 12; i++) anota("  ord %d que %d prim %d n %d rec %d %d, x %.0f %.0f y %.0f", i, od[i].que, od[i].prim, od[i].nv, od[i].rec[0], od[i].rec[1], vg[od[i].v0].x, vg[od[i].v0 + od[i].nv - 1].x, vg[od[i].v0].y); } }
+#endif
     { static int c; if (c++ % 300 == 0) anota("marcador: %d etiquetas, %d ordenes, %d vertices, %d subidas", n, nod, nvg, nsb); }
 #if defined VEHUD || defined VEDIA
     { static int t; if ((log_dia || n > 60) && ++t == (log_dia ? 500 : 20)) for (int i = 0; i < nod; i++) { Orden *q = &od[i]; anota(" ord %d prim %d tme %d mezcla %d a0 %02x fix %x prueba %x col %08x n %d xy %.0f %.0f %.0f %.0f uv %.1f %.1f tex %08x%08x st %d sp %d", i, q->prim, q->tme, q->mezcla, q->a0, (unsigned)q->fix, (unsigned)q->prueba, (unsigned)vg[q->v0].c, q->nv, vg[q->v0].x, vg[q->v0].y, vg[q->v0 + 1].x, vg[q->v0 + 1].y, vg[q->v0 + 1].u, vg[q->v0 + 1].v, (unsigned)(q->tex0 >> 32), (unsigned)q->tex0, q->st, q->sp); } }

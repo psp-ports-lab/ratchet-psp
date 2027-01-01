@@ -1086,3 +1086,26 @@ Con pantalla de 16 bits el GE suma el tramado en cada pasada. Con muchas chispas
 - **Diferencias:** en un escalón o un borde la sombra no se dobla.
 - **Memoria:** los puntos de las siluetas van en memoria fija (12 KB; Gemlik con 16 personajes pide algo más de 2.000 puntos). Con `malloc` no salía ninguna sombra en Quartu ni en el Veldin final, porque ahí ya no queda memoria libre. Pokitaru vuelve a 6.400 puntos de tiras; los 9.600 son solo de Batalia.
 - Pruebas: `-DSO_TONO=0xFF10E0E0` la pinta fuerte para verla y `-DVESOMBRA` anota el suelo y cuándo falta.
+
+## Lo que el cuadro de la PS2 dibuja y aquí faltaba (0.2.4)
+
+Comparando paso a paso la rutina que arma cada imagen en la PS2 (`0x1f8940`) con la del port aparecieron estas cosas que nadie dibujaba.
+
+- **Miras de las armas** (`0x1ee2e0` las pide, hasta 3 por imagen en `0x169140`; `0x1ee3c0` las dibuja). Salen en primera persona (L): Devastator, Blaster, Pyrocitor, Morph-o-Ray, guante de bombas y llave.
+- **Destello de lente** (`0x1edc00`). Se llama como en la PS2, pero en la decompilación no aparece nada que lo encienda: no se ha visto nunca.
+- **Tinte azul con la cámara bajo el agua** (`0x167114`, color en `0x1612c0`), y el velo blanco (`0x15f500`) y las franjas (`0x15f40c`) de algunas escenas.
+- **Sombras pintadas en el terreno** (`junto/manchas.h`): 18 mallas pegadas al suelo (plantas, arcos, árboles, una palmera) en Veldin, Novalis, Aridia y Pokitaru.
+- **Destello de pantalla** (`0x15f430`, en la PS2 `0x1fa2f8`): el disparo cargado de Clank gigante y el centinela de Quartu.
+
+Todo menos las sombras va en `log_hud_arma`, en la misma lista del marcador. La lista se lee en cuatro tramos (`log_hud_corte`): el destello de pantalla, lo que va sobre el mundo, el marcador y los velos. Solo el marcador crece con la opción de marcador grande.
+
+Cuidados que costaron encontrar:
+
+- El juego lleva un punto del mundo a la pantalla con la matriz de `0x166dc0`, y la actualiza `0x1f71c8`, que aquí no corría: las marcas caían en cualquier lado. Ahora se llama antes de las miras. Como la PSP muestra 4/3 más a lo ancho, las `x` de ese tramo se comprimen a 3/4 hacia el centro. Medido con `-DVEMARCA=clase`: la marca y el objeto coinciden con 1 punto de diferencia como mucho, salvo a menos de 1 m de la cámara.
+- `lee_cadena` escribía una marca de fin donde acababa la lista. Con tramos seguidos, eso borraba el principio del marcador. Ahora para al llegar al final y no escribe.
+- Los datos de las sombras del terreno caen en los huecos de memoria que el dibujo recicla (`HUECOS`). Se leen aparte al cargar (`log_ma`, de 5 a 31 KB según el planeta).
+- El GE descarta enteros los triángulos que pasan detrás de la cámara. Si la esfera de la sombra cruza un borde de la pantalla, sus tiras pasan por `re_tira`, que los recorta.
+
+Resultado en PPSSPP: 19 planetas en primera visita y 19 de regreso con el jugador automático, sin fallos; la versión armada abre en los 19. En la PSP falta medirlo.
+
+Pruebas: `-DARMAS=500 -DVEMIRA=4` (mantiene L y anota qué mira pide cada arma; con `-DVEBLANCO` lo lleva junto a un blanco), `-DVEAGUA="||1"` (tinte siempre), `-DVEDESTELLO=0x40ff8040` (destello siempre), `-DMA_COL=0xFF` (sombras del terreno en rojo), `-DSINMANCHAS`. Con `-DARMAS` hay que compilar sin `-DRECORRE`: el piloto del recorrido pisa los botones y la prueba no dispara.

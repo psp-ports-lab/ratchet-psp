@@ -108,6 +108,9 @@ static int vigia(SceSize n, void *p) { __asm__ volatile("ctc1 $0, $31"); for (;;
 #endif
 #ifdef JUNTO
 #include "../junto/junto.h"
+#ifdef MA_TAM
+u8 log_ma[MA_TAM] __attribute__((aligned(64)));
+#endif
 static int en_hueco(u32 a) { static const u32 HU[][2] = HUECOS; for (u32 i = 0; i < sizeof HU / 8; i++) if (a >= HU[i][0] && a < HU[i][1]) return 1; return 0; }
 #else
 #define FIN_DATOS 0x1400000
@@ -120,7 +123,11 @@ static int carga(const char *e)
         snprintf(q, sizeof q, "%s%s.mem", dir, e); SceUID f = sceIoOpen(q, PSP_O_RDONLY, 0); if (f < 0) { anota("falta %s", e); return 0; } memset((void*)(BASE - 0x4000), 0, 0x4000);
         
 #ifdef JUNTO      /* los huecos son del dibujo: ni se leen ni se tocan */
-        { static const u32 HU[][2] = HUECOS; u32 a = 0; for (u32 i = 0; i <= sizeof HU / 8; i++) { u32 b = i < sizeof HU / 8 ? HU[i][0] : RAM + 16384; sceIoLseek32(f, a, PSP_SEEK_SET); while (a < b) { u32 n = b - a > 1 << 20 ? 1 << 20 : b - a; sceIoRead(f, ram + a, n); a += n; } if (i < sizeof HU / 8) a = HU[i][1]; } sceIoClose(f); }
+        { static const u32 HU[][2] = HUECOS; u32 a = 0; for (u32 i = 0; i <= sizeof HU / 8; i++) { u32 b = i < sizeof HU / 8 ? HU[i][0] : RAM + 16384; sceIoLseek32(f, a, PSP_SEEK_SET); while (a < b) { u32 n = b - a > 1 << 20 ? 1 << 20 : b - a; sceIoRead(f, ram + a, n); a += n; } if (i < sizeof HU / 8) a = HU[i][1]; }
+#ifdef MA_TAM
+          sceIoLseek32(f, E32(0x15f53c), PSP_SEEK_SET); sceIoRead(f, log_ma, MA_TAM);
+#endif
+          sceIoClose(f); }
 #else
         for (u32 k = 0; k < RAM + 16384; k += 1 << 20) sceIoRead(f, ram + k, k < RAM ? 1 << 20 : 16384); sceIoClose(f);
 #endif
