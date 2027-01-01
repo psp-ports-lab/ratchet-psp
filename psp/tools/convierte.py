@@ -389,7 +389,8 @@ for m in _mi:
 
 # ---------------------------------------------------------------- cielo
 sk = sky.sky(lv.block(unpack("<I", lv.index, 0x10)[0]))
-cielo = [malla(m, 2, lambda k: sk.textures[k[1]]) for m in sk.shells if m.triangles]
+cielo = [malla(m, 2, lambda k: sk.textures[k[1]]) if m.triangles else 0xffff for m in sk.shells]      # el juego las pide por número
+estrellas = [textura(('sky', i), sk.textures[i]) if n in (0, 2, 5, 6, 7, 13, 15, 17) and not TIT and i < len(sk.textures) else 0xffff for i in range(4)]
 
 # ---------------------------------------------------------------- estaciones: donde el juego dice que puede haber cámara
 pts = [m['matrix'][12:15] for m in _mi]; est = []
@@ -409,7 +410,7 @@ tabla_tex = lambda z: b''.join(struct.pack('<IHHHH4I4H', c, w, h, k, a, *[x[0] f
 om = pon(b''.join(struct.pack('<IHHII4f', p, k, f, nv, nt, e, *c) for p, k, f, nv, nt, e, *c in mallas), 16)
 inst.sort(key=lambda x: (x[0], struct.unpack_from('<H', x[1], 24)[0])); oi = pon(b''.join(x[1] for x in inst), 16)
 oc = pon(b''.join(struct.pack('<iHHfffHHII4fHH', cid, *(ids * 2)[:2], corte, ces, esc, nj, nk, oj, ok, *bs, im, 0) for cid, ids, corte, ces, esc, nj, nk, oj, ok, bs, im in clases), 16)
-oe = pon(b''.join(struct.pack('<3f', *p) for p in ord_), 16); os_ = pon(struct.pack('<%dH' % len(cielo), *cielo), 4)
+oe = pon(b''.join(struct.pack('<3f', *p) for p in ord_), 16); os_ = pon(struct.pack('<%dH' % (len(cielo) + 4), *cielo, *estrellas), 4)
 nin = [sum(x[0] == t for x in inst) for t in range(4)]
 while len(blob) % 64: blob.append(0)
 it = len(blob); blob[ot:ot + nt_] = tabla_tex(it); blob.extend(tblob); blob[88:92] = struct.pack('<I', it)

@@ -21,6 +21,7 @@ if os.environ.get('MENU'): RET = RET - {0x2a1e38, 0x29ba20} | {0x1f8938, 0x29c07
 ENV = {0x299b68, 0x29add8, 0x29c070, 0x28ffb0, 0x290030} | {int(x, 16) for x in os.environ.get('MAS_ENV', '').split()} if os.environ.get('MENU') else set()
 RET = RET - ENV
 RET |= {int(x, 16) for x in os.environ.get('MAS_RET', '').split()}      # dibujos propios de un nivel que se hacen en C
+CIELO = [int(x, 16) for x in os.environ.get('CIELO', '').split()]; RET |= set(CIELO[1:])      # el cielo del planeta: su función se traduce y lo que dibuja se hace en C (junto/cielo.h)
 TXT = [(0x112380, 0x12F578), (0x1ead80, 0x2F2298)]
 def en_txt(a): return any(x <= a < y for x, y in TXT)
 W = lambda a: struct.unpack_from('<I', mem, a)[0]
@@ -88,6 +89,7 @@ SIGUE = []; conj, pila, son = set(), list(ejec), set(inicios)
 if os.environ.get('MUERTE'): pila += [x for x in (0x29b770, 0x2618d8, 0x2677b8, 0x28f458, 0x2e0888, 0x2a8a20, 0x2d2e60, 0x2e3128, 0x2e3fa0, 0x2d8898, 0x2dacc0,
     0x2c39d0, 0x2aedd0, 0x2b08a0, 0x2d93e8, 0x2ec210, 0x2ec6c8, 0x2ecfb0, 0x2ed088, 0x2edb70, 0x2edc60) if x in son] + [W(a) for a in range(0x1b2200, 0x1b2344, 4) if W(a) in set(inicios)]      # guante, bomba, pedazos, cámaras y todas las partículas      # solo actúa a veces (nave del héroe). Las demás apuntadas desde los datos no entran en la memoria: se saltan
 if os.environ.get('MENU'): pila += [0x277030, 0x277a88, 0x2781d8, 0x2777c0, 0x202e48, 0x2018e0, 0x24c308, 0x24b638, 0x23b8e0, 0x204dc8, 0x1f9f58, 0x1fcc50, 0x2a1540, 0x29d988, 0x29ba20, 0x29bed8, 0x29a300, 0x1f9da0, 0x291868, 0x2901a8, 0x29c2e8, 0x245f90, 0x241350, 0x28fb78, 0x29afb8, 0x1f92e8] + sorted(ENV)
+pila += CIELO[:1]
 if os.environ.get('TODO'): pila += [x for x in apunta if x in son]      # niveles sin recorrer: todo lo que los datos señalan (objetos, enemigos, estados)
 while pila:
     f = pila.pop()

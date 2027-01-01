@@ -98,7 +98,6 @@ static void juega(const char *inicio)
 #ifndef REGVIEJO
     reg_empieza();
 #endif
-    static const u16 BOT[][2] = { { PSP_CTRL_CROSS, 0x40 }, { PSP_CTRL_CIRCLE, 0x20 }, { PSP_CTRL_SQUARE, 0x80 }, { PSP_CTRL_TRIANGLE, 0x10 } };
     SceCtrlData p; u32 antes = us(), tarde = 0, n = 0, s[2] = {0}, ini = us(); float fps = 0; int pri = 1; u32 ant = ~0u, pasos = 0; int saca = 0, menu_ps2 = 0, tras_dormir = 0;      /* al volver de la suspensión el juego queda en pausa */
     { int mu = dib_m.muertes; memset(&dib_m, 0, sizeof dib_m); dib_m.muertes = mu; } dib_m.integrado = integrado; dib_m.negro = 255; sceCtrlSetSamplingMode(PSP_CTRL_MODE_ANALOG);
 #ifdef MENU
@@ -178,8 +177,8 @@ static void juega(const char *inicio)
         { static u32 tl; if (ahora - tl > 5000000) { tl = ahora; apunta("palanca %d %d, botones %04x", lx, ly, (unsigned)(p.Buttons & 0xffff)); } }
         /* El juego tiene dos marchas: con menos de ~0,8 Ratchet va en puntitas, seis veces más lento, y desde ahí corre. La palanca de la PSP es corta y se quedaba
          * en la lenta sin querer. Zona muerta de 32, puntitas hasta 50 y a fondo desde 58 (de 127). La dirección no cambia. */
-        float x = lx - cx, y = ly - cy; { float ex = x > 0 ? 250 - cx : cx - 5, ey = y > 0 ? 250 - cy : cy - 5; if (ex < 58) x *= 58 / ex; if (ey < 58) y *= 58 / ey; float m = sqrtf(x * x + y * y); if (m < 32) x = y = 0; else { float k = .3f + .7f * (m - 32) / 26; if (k > 1) k = 1; x *= k / m; y *= k / m; } }
-        float rx, ry; u32 b = 0; for (int i = 0; i < 4; i++) if (p.Buttons & BOT[i][0]) b |= BOT[i][1]; log_botones(p.Buttons & PSP_CTRL_SELECT ? p.Buttons & ~(PSP_CTRL_LTRIGGER | PSP_CTRL_RTRIGGER) : p.Buttons, &rx, &ry, &b);      /* con Select, L y R sacan la foto o muestran los FPS */
+        float x = lx - cx, y = ly - cy; { float ex = x > 0 ? 250 - cx : cx - 5, ey = y > 0 ? 250 - cy : cy - 5; float zf = op_zona + 26; if (ex < zf) x *= zf / ex; if (ey < zf) y *= zf / ey; float m = sqrtf(x * x + y * y); if (m < op_zona) x = y = 0; else { float k = .3f + .7f * (m - op_zona) / 26; if (k > 1) k = 1; x *= k / m; y *= k / m; } }
+        float rx, ry; u32 b = log_cara(p.Buttons); log_botones(p.Buttons & PSP_CTRL_SELECT ? p.Buttons & ~(PSP_CTRL_LTRIGGER | PSP_CTRL_RTRIGGER) : p.Buttons, &rx, &ry, &b);      /* con Select, L y R sacan la foto o muestran los FPS */
 #ifdef MENU
         if (log_modo() == 2 || log_modo() == 6) { b &= ~15; if (p.Buttons & PSP_CTRL_LTRIGGER) b |= 5; if (p.Buttons & PSP_CTRL_RTRIGGER) b |= 10; if (p.Buttons & PSP_CTRL_START) b |= 0x800; }      /* en una escena L y R valen por los cuatro gatillos: con Start la saltan, como en el original */
 #endif
@@ -201,6 +200,9 @@ static void juega(const char *inicio)
         u32 a = us(), l = 0; for (int j = 0; j < act && !quieto; j++) { corre++;
 #ifdef CHARLA      /* prueba: se para junto al personaje de esa clase, con tornillos, y pulsa triángulo; -DSINSEGUIR deja la falla para comparar */
             { extern void log_charla(int, u32 *); log_charla(CHARLA, &b); }
+#endif
+#ifdef HISTORIA      /* prueba: cumple la condición de cada paso que abre un planeta, ver historia.h */
+            { extern void log_historia(u32 *); x = y = rx = ry = 0; log_historia(&b); }
 #endif
 #ifdef SUBE      /* prueba: intenta subir a la nave; -DNAVEPRESA deja la falla para comparar */
             { extern void log_sube(u32 *); log_sube(&b); }
@@ -303,7 +305,7 @@ static void juega(const char *inicio)
 #endif
                 break; }
             { extern int log_punto_pide; int c = log_nuevo(); if (c) { log_punto_pide = 1; static char t[80]; const char *s = dib_txt(log_nombre(c)); if (s) { snprintf(t, sizeof t, "¡Tienes: %s!", s); dib_m.aviso = t; dib_m.aviso_t = 200; } } }
-            { static u8 ab[20]; static int ya; const u8 *o = log_ram + 0x13de48; if (ya && memcmp(ab, o, 20)) for (int i = 0; i < 19; i++) if (o[i] && !ab[i]) { static char t[64]; snprintf(t, sizeof t, "¡Nuevo destino: %s!", NOMN[i]); dib_m.aviso = t; dib_m.aviso_t = 200; if (integrado && dib_m.vida > 0 && !gu_ocupado) { log_punto_control(1); guarda(pasos, 0); } apunta("se abre el planeta %d", i); } memcpy(ab, o, 20); ya = 1; } }
+            { static u8 ab[20]; static int ya; const u8 *o = log_ram + 0x13de48; if (ya && memcmp(ab, o, 20)) for (int i = 0; i < 19; i++) if (o[i] && !ab[i]) { static char t[64]; snprintf(t, sizeof t, "¡Nuevo destino: %s!", NOMN[i]); dib_m.aviso = t; dib_m.aviso_t = 200; if (integrado) { extern int log_punto_pide; log_punto_pide = 1; } apunta("se abre el planeta %d", i); } memcpy(ab, o, 20); ya = 1; } }
 #ifdef MENU
         if (!menu_ps2 && log_modo() == 4) { menu_ps2 = 3; pri = 1; reg_vacia(); dib_m.negro = 0; }
         if (!menu_ps2 && log_modo() == 3) { if (log_video) { int n = log_video; log_video = 0; if (integrado) { ve_video(n); antes = us(); tarde = 0; pri = 1; ant = ~0u; } } espera_menu = 1; dib_m.negro = 0; }      /* primero se dibuja el planeta: es el fondo del menú */
@@ -321,6 +323,7 @@ static void juega(const char *inicio)
 #ifdef MENU
         if (corre && !menu_ps2) { u32 th = us(); log_hud_arma(); th = us() - th; static u32 hs, hc, hm; hs += th; if (th > hm) hm = th; if (++hc == 500) { apunta("marcador: %u us por imagen, peor %u", (unsigned)(hs / 500), (unsigned)hm); hs = hc = hm = 0; } }
 #endif
+        if (!menu_ps2 || menu_ps2 == 3) log_cielo();
         log_datos(&dib_m.vida, &dib_m.vida_max, &dib_m.tornillos); dib_m.bombas = log_bombas();
 #ifdef LENTO
         { u32 q = act * (LENTO + 0 > 1 ? LENTO + 0 : 12000); gasta(q - (l < q ? l : q)); l = q; }
@@ -336,6 +339,16 @@ static void juega(const char *inicio)
         static int im; gasta(++im % 400 == 100 ? 90000 : LENTO + 0 > 1 ? 6000 : 4000);      /* de vez en cuando un tirón, para ver que se recupera */
 #endif
         u32 e = us(); dib_espera(); u32 d = us(); dib_m.fps_v = fps; dib_muestra(k ^ 1);
+#ifdef VELUCES      /* prueba: luces de punto a la vista, y fotos con y sin ellas */
+        { extern int dib_luz_n, dib_luz_p, dib_luces; static int vl, ult = -99, nf, con; if (dib_luces && dib_luz_n) con++; if (++vl % 500 == 0) apunta("[luces] %d de %d imágenes con luces; ahora %d, %d piezas", con, vl, dib_luz_n, dib_luz_p);
+          if (dib_luces && dib_luz_p && vl - ult > 150 && nf < 8) { char q[16]; snprintf(q, sizeof q, "luz_%d", nf++); dib_foto(q, k ^ 1); apunta("[luces] foto %d: %d luces, %d piezas", nf - 1, dib_luz_n, dib_luz_p); ult = vl; } }
+#endif
+#ifdef VECIELO
+#ifndef VC_CADA
+#define VC_CADA 250
+#endif
+        { static int vf; if (++vf % VC_CADA == VC_CADA - 50 && vf < 1800) { char q[16]; snprintf(q, sizeof q, "cielo_%02d", vf / VC_CADA); dib_foto(q, k ^ 1); } }
+#endif
 #ifndef ROBOT
         ge = envio ? dib_t_fin - envio : 0; envio = us();
 #endif
@@ -368,7 +381,8 @@ static void juega(const char *inicio)
 #ifndef ROBOT
             apunta("  pasos 1/2/3: %u %u %u, un paso %.1f, resto de CPU %.1f, GE %.1f, peor CPU %.1f, atraso %.1f, texturas %d, rendimiento %d, espera del GE %.1f, dormido %.1f, entre imágenes %.1f", (unsigned)uso[1], (unsigned)uso[2], (unsigned)uso[3], log1 / 1000, otros / 1000, s[0] / 60000.f, peor / 1000.f, tarde / 1000.f, dib_nit, dib_rend, esp_ge / 60000.f, dormido / 60000.f, vuelta / 60000.f); peor = esp_ge = dormido = vuelta = 0; memset(uso, 0, sizeof uso);
 #endif
-            { extern u32 dib_t[3]; extern float dib_det; apunta("  armar la imagen: escenario %.1f, móviles %.1f, efectos y agua %.1f, detalle %.2f, piezas %d, móviles %d", dib_t[0] / 60000.f, dib_t[1] / 60000.f, dib_t[2] / 60000.f, dib_det, dib_piezas, dib_moviles); dib_t[0] = dib_t[1] = dib_t[2] = 0; }
+            { extern u32 dib_t[3]; extern float dib_det; apunta("  armar la imagen: escenario %.1f, móviles %.1f, efectos y agua %.1f, detalle %.2f, piezas %d, móviles %d", dib_t[0] / 60000.f, dib_t[1] / 60000.f, dib_t[2] / 60000.f, dib_det, dib_piezas, dib_moviles); dib_t[0] = dib_t[1] = dib_t[2] = 0;
+              extern int dib_seg; extern u32 dib_seg_t[]; if (dib_seg_t[0]) apunta("  segundo procesador: modo %d, %u imágenes, la CPU lo esperó %.2f ms", dib_seg, (unsigned)dib_seg_t[0], dib_seg_t[1] / 1000.f / dib_seg_t[0]); else apunta("  segundo procesador: modo %d", dib_seg); if (dib_seg != 1) dib_seg_t[0] = dib_seg_t[1] = dib_seg_t[2] = 0; }
             mira_pila(); static int inf; if (++inf % 5 == 0) snd_informe();
             n = s[0] = s[1] = 0; ini = us(); }
     }

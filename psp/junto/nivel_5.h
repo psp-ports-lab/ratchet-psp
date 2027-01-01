@@ -16,3 +16,8 @@
 #define AG_OJO 0x1672c0
 #define AG_FRENTE 0x1674d0
 #define AGUA "agua.h"
+#define CIELO_F 0x267eb0      /* el cielo de este planeta: su función, y las que dibujan una capa, abren, cierran y ponen las estrellas */
+#define CIELO_CAPA 002b5188
+#define CIELO_ABRE 002b4fc0
+#define CIELO_CIERRA 002b5050
+#define CIELO_ESTRELLAS 002b5698

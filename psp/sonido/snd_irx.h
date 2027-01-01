@@ -10,8 +10,10 @@ extern unsigned char *me_local;
 #endif
 #ifdef ME_HILO
 #define ME_SLOTS_SIZE 0x40000
+#define ME_OTROS_TAM 0x70000
 #else
-#define ME_SLOTS_SIZE 0x1D0000      /* cabe en los 2 MB propios del segundo procesador, detrás de los primeros 128 KB */
+#define ME_SLOTS_SIZE 0x160000      /* cabe en los 2 MB propios del segundo procesador, detrás de los primeros 128 KB */
+#define ME_OTROS_TAM 0x70000        /* y detrás, lo que usan los encargos que no son de sonido */
 #endif
 int snd_irx_idle(void);
 unsigned long long snd_usec(void);

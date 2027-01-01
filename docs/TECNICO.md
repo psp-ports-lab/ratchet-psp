@@ -552,7 +552,6 @@ Estado: los 19 niveles arrancan, se juegan con el robot de prueba y se encadenan
 
 - Todo lo anterior en la consola, sobre todo velocidad y memoria.
 - Que cada nivel se pueda terminar jugando: solo se comprobó que arrancan y que el viaje funciona.
-- Algunas capas propias de los niveles 9, 11, 13 y 17.
 
 ### Primera prueba del juego completo en la consola (`work/consola_v11`)
 
@@ -716,7 +715,7 @@ La historia, los niveles y la dificultad no cambian. Comprobado en PPSSPP; falta
 - **Desvanecido.** Un móvil se va borrando en los últimos 16 m antes de su distancia límite. El cambio al modelo simple es de golpe también en el original.
 - **Banderas.** 0x80 no se dibuja durante una escena; 0x200 suma su color a lo de atrás.
 - **Metal.** Hecho después: ver «Reflejo de metal».
-- **Pendiente.** La luz de fondo negativa (cuarto valor del color, hasta 0,15) no se aplica. Las luces de punto que se mueven no iluminan el terreno.
+- **Pendiente.** La luz de fondo negativa (cuarto valor del color, hasta 0,15) no se aplica. Las luces de punto sobre el terreno: ver «Luces de punto sobre el escenario».
 - Comprobado en PC: los 19 niveles sin accesos malos. Falta medir la velocidad en la consola.
 
 ## Memoria y velocidad reales de la consola (`consola_v25`)
@@ -787,7 +786,6 @@ Faltaban dos dibujos propios del planeta 9 y se veía el vacío. `coladas()` hac
 
 - Medir en la consola el metal y los planetas que no se han jugado. Terminar cada planeta jugando.
 - Reposo. Error 80650051 del video en el segundo procesador.
-- Capas propias de los planetas 11, 13 y 17 (revisar cuáles se notan; el océano de Pokitaru ya se dibuja); efectos que no entraron en 8 y 11.
 
 ## Lluvia, líneas y capas que no entraban
 
@@ -949,3 +947,90 @@ No termina misiones que piden un aparato concreto ni pasa las carreras.
 ## Apertura
 
 `inicio.txt` guarda cada apertura en vez de borrarse, y `junto.txt` y `logica.txt` conservan la anterior con `_ant`. El video del comienzo ya no intenta usar el segundo procesador, que en la PSP-2000 siempre fallaba. La lectura de los dibujos se reintenta. En la PSP a veces se cerraba al abrir y no hay causa confirmada.
+
+## Choques repetidos con el escenario (0.2)
+
+`coll_line` (0x1efff0 en Veldin) busca qué toca una línea. El perfil de `consola_rec5` le daba de 5 a 15 % de la CPU en los planetas pesados. Dentro de un mismo paso, entre 28 y 84 % de las consultas se repiten con los mismos puntos.
+
+El parche V de `tools/parches_log.py` guarda el resultado de la parte fija del escenario en una tabla de 128 lugares (`choque_mem`): la cara tocada y la lista de celdas. La parte de los objetos que se mueven se calcula siempre. La tabla se borra al cambiar de modo. Acierta entre 27 y 39 % de las veces.
+
+- `VECHOQUE=1` al traducir y `-DVECHOQUE` al compilar: además de usar lo guardado, calcula otra vez y compara. En los 19 planetas, más de 1,5 millones de repetidos y 0 distintos.
+- Ese modo no veía un error en la parte que restaura: pisaba S733, una constante que usa todo el código traducido, y Ratchet atravesaba el piso. `work/estado.py` compara todos los registros después de restaurar con los de calcular de verdad; quedan iguales salvo valores que nadie lee.
+
+## Accesibilidad (0.2)
+
+Segunda página en Opciones, `junto/opciones_psp.h`:
+
+- Botones: saltar, arma, llave y selección rápida en cualquiera de los cuatro. Al poner una acción en un botón ocupado, se intercambian. Solo cambia mientras se juega; en los menús quedan como siempre. Los dibujos de los botones en los textos de ayuda siguen el cambio.
+- Zona muerta de la palanca: normal, chica o grande (32, 18 o 46 de 128).
+- Mirar y agacharse: manteniendo o con un toque.
+- Subtítulos: originales, grandes o de alto contraste. Al elegir uno de los dos últimos se encienden los subtítulos del juego. `subt_escala()` en `junto/gs.h`.
+
+## Escenario en el segundo procesador (0.2)
+
+Elegir las piezas del escenario y ordenarlas por textura era de 2,3 a 4,7 ms por imagen en la consola. Ahora lo hace el Media Engine mientras la CPU arma los personajes y los efectos.
+
+- `junto/esc_trab.c` tiene el trabajo, sin variables globales, llamadas al sistema ni VFPU. Lo puede correr cualquiera de los dos procesadores.
+- `junto/escena.h` hace el encargo al empezar la imagen y deja en la lista principal el lugar de cada grupo. Antes de cerrar la lista espera y enlaza (`escena_une`).
+- `sonido/snd_me_core.c` atiende un encargo a la vez. El trabajo cede el turno al sonido cada 128 objetos. Al terminar se baja y se suelta la caché entera.
+- Lo que recorre en cada imagen se copia una vez por nivel a su memoria propia. Para hacerle lugar, las muestras decodificadas bajaron de 1,8 a 1,4 MB.
+- La mezcla de la textura del mar y de la lava (64 x 64, cada 60 ms) va en el mismo encargo.
+- Empieza cuando el sonido ya se comprobó. En las primeras 60 imágenes trabajan los dos y se compara la lista entera; si una sola palabra es distinta, sigue la CPU y queda anotado en `pasos.txt`. Si no contesta en 100 ms, también sigue la CPU. Al volver de reposo se compara otra vez.
+- `junto.txt` muestra el modo (0 CPU, 1 comparando, 2 segundo procesador, -1 descartado) y cuánto esperó la CPU.
+
+En PPSSPP se prueba con `-DME_HILO`, donde un hilo hace de segundo procesador. `-DFALLA_ESC=N` lo deja mudo en la imagen N.
+
+Falla encontrada con esta prueba: `spu_cache` no volvía a cero el turno (`g_hand`) al pasar a una caché más chica, y las muestras decodificadas se escribían detrás de su zona. Al bajar la caché del Media Engine a 1,4 MB habría pasado también en la consola. `-DVETABLAS` vigila las tablas fijas del dibujo y la copia del segundo procesador.
+
+## Veldin se podía cerrar: una espera de DMA sin traducir (0.2)
+
+El jugador automático se cerró en Veldin (0) al volver al planeta: lectura en 0x18c0d400, dentro de `coll_line`. Era el registro 0x1000D400 de la PS2 (la espera del DMA de la memoria rápida), leído tal cual. `especiales.py` encuentra esas lecturas mirando el código, pero solo se corría para los niveles 1 a 18; Veldin usaba lo visto al simular y ese camino casi nunca se toma. Ahora `programa.py` lo corre también para Veldin. El error estaba en todas las versiones publicadas.
+
+## Pruebas de la 0.2 en PPSSPP
+
+Con un hilo haciendo de segundo procesador (`-DME_HILO`): 19 de 19 planetas en primera visita y 19 de 19 al volver, con 60 de 60 imágenes iguales entre los dos procesadores en cada uno. Al dejarlo mudo a mitad de camino, la CPU siguió sola. Nada de esto se ha medido en una consola: falta la ganancia real y si los dos procesadores dan lo mismo ahí. `-DSIN_SEG` compila sin el encargo, para comparar.
+
+El tramo de `snd_me_core.c` para la consola no se compila con `-DME_HILO`: armar también sin esa opción antes de publicar.
+
+## La historia de principio a fin (`-DHISTORIA`, `-DAPARATOS`)
+
+`junto/historia.h` cumple la condición de cada paso que abre un planeta (llegar al infobot, hablar, que caiga el jefe) y deja que el código del juego haga el resto: escenas, video y abrirlo. Los 18 pasos abren. Con `-DAPARATOS` hace lo mismo con 22 objetos que se recogen o que alguien entrega, y los 22 se consiguen. En los que piden ganar una carrera o un desafío, la victoria se pone a mano: eso no queda probado. `CARP=RATCHET work/bots.py HIS 60 5 niveles` lo corre suelto; `INT=1 work/abre_nivel.py` lo corre con la partida puesta. Borrar antes `p*0.dat`: dos niveles a la vez comparten la partida. Con el código final de la 0.2 se repitió todo: 18 de 18 planetas y los 20 objetos de la lista. Hacen falta 300 s en los niveles con dos pasos (1, 2, 3, 8 y 11), y Veldin solo abre Novalis con `INT=1`, porque el paso es el viaje con sus dos videos.
+
+Falla encontrada: si un planeta se abría mientras Ratchet caía, el punto de control se guardaba en plena caída y no dejaba de morir. Ahora se guarda apenas está parado en el suelo, y `log_vuelve` conserva los planetas abiertos aunque el punto sea anterior, como en la PS2.
+
+El robot de Kerwan de la clase 914 no tiene video: sus renglones son otros. El video de Kerwan (4) lo pide el infobot y sale.
+
+Al volver a Veldin con otros planetas avanzados podían faltar 6 cajas: las que no son de ninguna misión (`gru` 255) leían una marca de otro planeta. Queda sin arreglar que, al volver a Kerwan con la misión 1 hecha, falten 6 enemigos de la clase 573: en la primera visita su dueño los borra antes de que se tome la memoria.
+
+Las voces que se cortaban antes de tiempo: el plazo se calculaba con el tono del comienzo; ahora se alarga si el juego las hace más graves (`afina`).
+
+## Choques con objetos en bucles propios (0.2, `parches_log.py`, tramos O, Q y W)
+
+- **O** (`coll_line` contra la lista de objetos, 0x1f0818) y **Q** (`coll_sphere`, 0x1f17e0 y su copia 0x1f2d50): el bucle que descarta objetos por distancia va a mano. Solo sale al código
+  traducido con los objetos que sí pueden chocar.
+- **W** (`eval_marked_moby_joints`, 0x255b3c): la multiplicación de matrices con `vmmul.q`. Puede cambiar el último bit.
+- **Cómo se comprobó.** `VEOBJ=1` al traducir y `-DVEOBJ` al compilar: el bucle corto y el original corren a la vez y se compara el objeto que elige cada uno. En los 19 planetas, con bots
+  de 75 s, cero distintos (entre 1,2 y 2,6 millones de comparaciones por planeta). El recorrido de un bot no sirve para comparar: cualquier cambio de tiempos lo altera (`-DDEMORA=n` lo demuestra).
+- `moviles()` lee la clase del objeto solo si pasa la distancia: está en otra línea de caché y era la mitad del tiempo de la función.
+- **Texturas.** En los registros de la consola los cambios de textura por imagen ya están en cero en los cinco planetas lentos. No queda nada que ganar ahí.
+
+## El cielo se mueve (0.2, `junto/cielo.h`)
+
+- Cada planeta tiene su función (`draw_level_sky`): gira capas enteras de nubes o estrellas y pone hasta 256 partículas entre una y otra. El port dibujaba las capas quietas y sin partículas.
+- Ahora se traduce y corre esa función una vez por imagen (`log_cielo`). Las que mandan a la PS2 se cambian por C: dibujar una capa apunta su número y su giro, y las estrellas apuntan su lugar en el orden.
+  Las direcciones de cada planeta están en `nivel_N.h` (`CIELO_*`). Los conversores dejan las capas con el número del juego y cuatro texturas de estrella al final de la lista.
+- La función escribe en la lista de dibujo de la PS2. Necesita una propia: con la del marcador la pantalla se llenaba de basura en Veldin y Rilgar y cada imagen tardaba 120 ms.
+- Revisadas las funciones de dibujo propias de cada nivel (92): todas pasan por puertas que el port ya reemplaza. El cielo era lo único que faltaba de los fondos.
+- `-DVECIELO=45` levanta la cámara 0,45 radianes, saca fotos y anota capas y giros (`work/ve_cielo.sh`).
+
+## Luces de punto sobre el escenario (0.2, `junto/luces.h`)
+
+- El juego tiene 8 luces (explosiones, disparos, faroles que parpadean) que suma a los colores del terreno y los objetos fijos. El port solo las usaba en los personajes.
+- Las piezas que toca cada luz se dibujan otra vez encima multiplicando lo que hay en pantalla por (1 + luz). La mancha es una textura de 32 x 32 puesta desde arriba con la matriz de textura del GE.
+- **Diferencias con el original:** la intensidad depende de la distancia en planta, no de la altura ni de la inclinación de la cara, y la claridad del terreno es un promedio de las piezas. Las plantas no la reciben.
+- **Costo.** Con bots hay alguna luz a la vista en el 60 % de las imágenes de Blarg, 36 % de Umbris, 32 % de Quartu, 13 % de Batalia y de 0 a 6 % en los demás. Van primero las cercanas, con un tope de 220
+  piezas por imagen que baja hasta 60 cuando el GE no llega (`dib_det`). Falta medirlo en la consola: `dib_luces = 0` las apaga. `-DPRUEBALUZ` pone una fija delante del héroe y la prende y apaga.
+
+## Explosiones a cuadritos (0.2)
+
+Con pantalla de 16 bits el GE suma el tramado en cada pasada. Con muchas chispas encimadas el fuego quedaba como un tablero de ajedrez. `tramado()` lo apaga mientras se dibujan las partículas y las tiras.

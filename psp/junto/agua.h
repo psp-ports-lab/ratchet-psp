@@ -43,22 +43,18 @@ static int mar_arma(u32 g)
     sceKernelDcacheWritebackRange(mar_v, sizeof mar_v); sceKernelDcacheWritebackRange(mar_i, sizeof mar_i); return mar_ng++;
 }
 /* mezcla dos cuadros de la animación en una textura de 16 bits, que entra entera en la caché de la gráfica */
-static int mezcla_cuadros(u16 *mar_t, int p, int n, float f)
+static int mezcla_cuadros(u16 *mar_t, int p, int n, float f, int sigue)
 {
     int e = f, m = (f - e) * 32; int A = nep + p + e % n, B = nep + p + (e + 1) % n;
     if (A >= nep + nee || B >= nep + nee || te[A].w != 64 || te[A].h != 64 || te[B].w != 64 || te[B].h != 64) { static int av; if (!av++) anota("mar: falta la textura %d (%d de %d)", p, A, nep + nee); return 0; }
-    static u16 pa[256], pb[256]; const u32 *qa = (u32 *)(ef + te[A].pal), *qb = (u32 *)(ef + te[B].pal); const u8 *a = ef + te[A].img, *b = ef + te[B].img;
-    for (int i = 0; i < 256; i++) { u32 c = qa[i], d = qb[i]; pa[i] = (c >> 3 & 31) | (c >> 10 & 63) << 5 | (c >> 19 & 31) << 11; pb[i] = (d >> 3 & 31) | (d >> 10 & 63) << 5 | (d >> 19 & 31) << 11; }
-    for (int s = 0; s < 4096; s++) {      /* las de 8 bits van en bloques de 16 x 8 y las de 16 bits en bloques de 8 x 8 */
-        u32 x = pa[a[s]], y = pb[b[s]]; x = (x | x << 16) & 0x07E0F81F; y = (y | y << 16) & 0x07E0F81F; x = ((x * (32 - m) + y * m) >> 5) & 0x07E0F81F;
-        mar_t[(s & ~127) + ((s & 8) << 3) + ((s & 0x70) >> 1) + (s & 7)] = x | x >> 16;
-    }
-    sceKernelDcacheWritebackRange(mar_t, 8192); return 1;
+    const EscMez z = { (eu32 *)(ef + te[A].pal), (eu32 *)(ef + te[B].pal), ef + te[A].img, ef + te[B].img, mar_t, m };
+    if (sigue && dib_seg == 2 && !esc_mz.sal) { esc_mz = z; return 1; }      /* ya hay una puesta: la nueva la hace el segundo procesador durante la imagen siguiente */
+    esc_mezcla(&z); sceKernelDcacheWritebackRange(mar_t, 8192); return 1;
 }
 static int mar_textura(u32 g)
 {
     static u32 antes, gx; u32 t = sceKernelGetSystemTimeLow(); if (gx == g && t - antes < 60000) return 1;
-    int n = R8(g + 0x3e), tk = R8(g + 0x33); if (!n || !tk || !mezcla_cuadros(mar_t, *(u16 *)&R8(g + 0x3c), n, t * (60 / 1e6f) / tk)) return 0; antes = t; gx = g; return 1;
+    int n = R8(g + 0x3e), tk = R8(g + 0x33); if (!n || !tk || !mezcla_cuadros(mar_t, *(u16 *)&R8(g + 0x3c), n, t * (60 / 1e6f) / tk, gx == g)) return 0; antes = t; gx = g; return 1;
 }
 /* Recorte del mar. Cinco planos: por delante de la cámara y a menos de 4 veces la profundidad hacia cada lado (lo visible llega a menos de 1). */
 static float mar_p[12][5];
@@ -123,7 +119,7 @@ static void coladas(void)
         for (int k = 0; k < n; k++) {
             int m = ix[k + 1] - ix[k]; if (m < 3 || m > 128) continue; for (int j = 0; j < m; j++) { const float *p = V + (ix[k] + j) * 3, *w = U + (ix[k] + j) * 2; v[j] = (VTira){ .u = w[0], .v = w[1] + d, .c = 0xFF787070 + (j * 137 & 15) * 0x20200, .x = p[0], .y = p[1], .z = p[2] }; }
             int ca = re_caja(v, m); if (ca == 2) continue;
-            if (!puesto) { if (!antes || t - antes > 60000) { if (!mezcla_cuadros(tx, 44, 16, r / 20.f)) return; antes = t; } puesto = 1; static const float ID[12] = { 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0 }; modelo(ID);
+            if (!puesto) { if (!antes || t - antes > 60000) { if (!mezcla_cuadros(tx, 44, 16, r / 20.f, antes != 0)) return; antes = t; } puesto = 1; static const float ID[12] = { 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0 }; modelo(ID);
                 dib_pon_niebla(); sceGuEnable(GU_FOG); sceGuDisable(GU_ALPHA_TEST); sceGuDisable(GU_CULL_FACE); sceGuEnable(GU_TEXTURE_2D); sceGuDepthMask(0); sceGuEnable(GU_FRAGMENT_2X); sceGuTexFunc(GU_TFX_MODULATE, GU_TCC_RGB);
                 sceGuTexMode(GU_PSM_5650, 0, 0, 1); sceGuTexImage(0, 64, 64, 64, tx); sceGuTexFilter(GU_LINEAR, GU_LINEAR); sceGuTexWrap(GU_REPEAT, GU_REPEAT); sceGuTexScale(1, 1); }
             VTira *g = ca ? 0 : sceGuGetMemory(m * sizeof *g); if (g) memcpy(g, v, m * sizeof *g); dib_coladas++;

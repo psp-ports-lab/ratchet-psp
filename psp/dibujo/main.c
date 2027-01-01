@@ -159,6 +159,9 @@ static void camara(const float *p, float yaw, float pitch)
 static void ejes(void)      /* matrices a partir de ojo, fx, fr y fu */
 {
     const float *p = ojo;
+#ifdef VECIELO      /* prueba: la cámara mira más arriba */
+    { float c = cosf(VECIELO * .01f), e = sinf(VECIELO * .01f); for (int k = 0; k < 3; k++) { float f = fx[k], u = fu[k]; fx[k] = f * c + u * e; fu[k] = u * c - f * e; } }
+#endif
     for (int i = 0; i < 3; i++) { mv.m[i][0] = fr[i]; mv.m[i][1] = fu[i]; mv.m[i][2] = -fx[i]; mv.m[i][3] = 0; }
     #define P(a) (a[0] * p[0] + a[1] * p[1] + a[2] * p[2])
     mv.m[3][0] = -P(fr); mv.m[3][1] = -P(fu); mv.m[3][2] = P(fx); mv.m[3][3] = 1;
@@ -247,7 +250,7 @@ static void cielo(void)
         sceGuDepthMask(1); if (cielo_tarde) sceGuDepthRange(0, 0); else sceGuDisable(GU_DEPTH_TEST);      /* tarde: a la profundidad de fondo, solo donde no hay nada */
         sceGuDisable(GU_FOG); sceGuEnable(GU_BLEND);
         u16 *c = (u16 *)(B + C->cielo);
-        for (u32 i = 0; i < C->nciel; i++) { Malla *m = &M[c[i]]; float s = m->esc * 8, a[12] = {s, 0, 0, 0, s, 0, 0, 0, s, 0, 0, 0}; modelo(a); sceGuCallList(sub[c[i]]); USA(c[i]); n_vert += m->nv; n_obj++; }
+        for (u32 i = 0; i < C->nciel; i++) { if (c[i] == 0xFFFF) continue; Malla *m = &M[c[i]]; float s = m->esc * 8, a[12] = {s, 0, 0, 0, s, 0, 0, 0, s, 0, 0, 0}; modelo(a); sceGuCallList(sub[c[i]]); USA(c[i]); n_vert += m->nv; n_obj++; }
         sceGuDepthMask(0); if (cielo_tarde) sceGuDepthRange(65535, 0); else sceGuEnable(GU_DEPTH_TEST);
         sceGuEnable(GU_FOG); sceGuSetMatrix(GU_VIEW, (ScePspFMatrix4 *)&mv);
 }

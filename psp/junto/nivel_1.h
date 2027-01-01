@@ -18,3 +18,7 @@
 #define AGUA "agua.h"
 #define REGALO 0x2afd00      /* PROPIO: start_giver_scene */
 #define SUST_REGALO sust_002afd00      /* PROPIO */
+#define CIELO_F 0x252e80      /* el cielo de este planeta: su función, y las que dibujan una capa, abren, cierran y ponen las estrellas */
+#define CIELO_CAPA 002a0868
+#define CIELO_ABRE 002a06a0
+#define CIELO_CIERRA 002a0730

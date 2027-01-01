@@ -7,3 +7,7 @@
 #define NESTADOS 1
 #define FIN_DATOS (BASE_DATOS + 0xe11fc0)
 #define PUNTOS_SOLOS
+#define CIELO_F 0x2318e8      /* el cielo de este planeta: su función, y las que dibujan una capa, abren, cierran y ponen las estrellas */
+#define CIELO_CAPA 0027d8b0
+#define CIELO_ABRE 0027d6e8
+#define CIELO_CIERRA 0027d778

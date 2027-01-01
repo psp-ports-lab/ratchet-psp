@@ -34,6 +34,7 @@ typedef struct {
     void *state;                                /* ME_LOAD: copia del estado */
     me_mirror *mirror;
     unsigned int irq, ticks, rv_mode, reparados;
+    volatile unsigned int req2, done2; void (*fn)(void *, unsigned char *, unsigned int, void (*)(void)); void *arg;      /* encargos que no son de sonido: uno a la vez */
     struct { unsigned int op, a, b; } q[ME_Q];
 #ifdef VEME      /* prueba: el Media Engine comprueba lo que lee. ram: con caché contra sin caché; propia: memoria sin usar con un patrón */
     unsigned int ram_n, ram_mal, ram_dos, propia_n, propia_mal, estado_mal, ej_n;
@@ -43,6 +44,7 @@ typedef struct {
 
 void me_main(volatile me_box *b);               /* no vuelve hasta que se pide parar */
 void me_step(volatile me_box *b);
+int me_libre(void), me_encarga(void (*fn)(void *, unsigned char *, unsigned int, void (*)(void)), void *arg), me_termino(void);      /* 1: terminó; 0: sigue; -1: se durmió */
 
 /* ---- Lado de la CPU ---- */
 extern volatile int snd_me_on;                  /* las órdenes también van al ME */

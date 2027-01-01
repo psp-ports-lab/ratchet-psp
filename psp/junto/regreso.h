@@ -10,7 +10,7 @@ typedef struct { u16 de, tipo; u32 en; int val; } RegRel;      /* tipo 0: númer
 static int reg_crea(const RegObj *g, int planeta, short *a, short *b)
 {
     int ap = g->regla, hecho = E32(0x14c290 + planeta * 256 + (g->id >> 5) * 4) >> (g->id & 31) & 1; *a = *b = g->s6; if (!ap) return 1;
-    if (ap & 3) { if (ram[0x14c150 + planeta * 16 + g->gru] == 255) { *a = *b = g->s7; return ap & 2; } if (!(ap & 1)) return 0; if (hecho) *a = (g->s6 + 1) / 2; return 1; }
+    if (ap & 3) { if (g->gru < 16 && ram[0x14c150 + planeta * 16 + g->gru] == 255) { *a = *b = g->s7; return ap & 2; } if (!(ap & 1)) return 0; if (hecho) *a = (g->s6 + 1) / 2; return 1; }
     if (ap & 8) return 1;      /* solo por esta visita */
     return (ap & 12) != 4 || !hecho;
 }

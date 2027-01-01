@@ -8,3 +8,8 @@
 #define ESTADOS { "quieto", "enemigos", "pelea2" }
 #define NESTADOS 3
 #define FIN_DATOS 0x1400000
+#define CIELO_F 0x23e300      /* el cielo de este planeta: su función, y las que dibujan una capa, abren, cierran y ponen las estrellas */
+#define CIELO_CAPA 0028cb20
+#define CIELO_ABRE 0028c958
+#define CIELO_CIERRA 0028c9e8
+#define CIELO_ESTRELLAS 0028d030

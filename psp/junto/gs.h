@@ -209,6 +209,16 @@ static void hud_escala(void)
     { static int t; if (++t % 30 == 0) for (int a = 0; a < ng; a++) anota("grupo %d: x %.0f a %.0f, y %.0f a %.0f", a, G[a].x0, G[a].x1, G[a].y0, G[a].y1); }
 #endif
 }
+/* Subtítulos (Accesibilidad). En las escenas crecen desde el borde de abajo hasta donde entren a lo ancho; "Con fondo" además deja negro y sólido su cuadro, también en los avisos del juego. */
+static void subt_escala(int escena)
+{
+    Grupo T = { 512, 0, 448, 0 }, g; for (int paso = 0; paso < 2; paso++) { float sx = 1, sy = 1; if (paso) { if (T.x0 >= T.x1 || !escena) return; float a = 256 - T.x0, b = T.x1 - 256; if (b > a) a = b; sx = 246 / a; if (sx > 1.25f) sx = 1.25f; if (sx < 1) sx = 1; sy = 1.35f; }
+        for (int i = tod0; i < nod; i++) { Orden *o = &od[i]; if (o->que) continue; int m = o->prim == 6 || o->prim == 1 || o->prim == 2 ? 2 : 3, mio = 0;
+            for (int k = 0; k + m <= o->nv; k += m) { if (!hud_pieza(o, k, m, &g) || (g.y0 + g.y1) / 2 < 250) continue; mio = 1; VG *v = vg + o->v0 + k;
+                if (!paso) { hud_une(&T, &g); if (dib_subt == 2 && !o->tme && g.y1 - g.y0 > 12 && g.x1 - g.x0 > 60) for (int j = 0; j < m; j++) v[j].c = 0xFF000000; continue; }
+                for (int j = 0; j < m; j++) { v[j].x = 256 + (v[j].x - 256) * sx; v[j].y = 432 + (v[j].y - 432) * sy; } }
+            if (paso && mio) { o->rec[0] = o->rec[2] = 0; o->rec[1] = 511; o->rec[3] = 447; } } }
+}
 static int lee_cadena(u32 ini, u32 fin)
 {
     u32 p = ini, pila[2]; int np = 0, n = 0; if (R32(fin - 0) != 0x70000000) { R32(fin) = 0x70000000; R32(fin + 4) = R32(fin + 8) = R32(fin + 12) = 0; }
@@ -218,7 +228,7 @@ static int lee_cadena(u32 ini, u32 fin)
         if (id == 0 || id == 3 || id == 4) { dat = a; sig = p + 16; } else if (id == 2) sig = a; else if (id == 5) { if (np < 2) pila[np++] = sig; sig = a; } else if (id == 6) { if (!np) id = 7; else sig = pila[--np]; }
         vif(t + 2, 2, p + 8); if (q && dat + q * 16 <= 0x2000000) vif((u32 *)&R8(dat), q * 4, dat); if (id == 7 || id == 0) break; p = sig;
     }
-    cierra_prim(); if (hud_crece) hud_escala(); if (nod > tod0 && en_marco_grande()) sale_ordenes(tod0, nod, &TODA); return n;
+    cierra_prim(); if (hud_crece & 2) subt_escala(hud_crece & 4); if (hud_crece & 1) hud_escala(); if (nod > tod0 && en_marco_grande()) sale_ordenes(tod0, nod, &TODA); return n;
 }
 /* Guarda la imagen que se ve (fondo del menú) y prepara la memoria de trabajo. */
 static void menu_abre(int k)
@@ -244,7 +254,7 @@ static void hud_gs(void)
 {
     enum { HO = 500, HV = 5000 }; if (!hud_m || log_hud[0] == log_hud[1]) return;
     Orden *o0 = od; VG *v0 = vg; Subida *s0 = sb; int n0 = nsb; static int hn; od = (Orden *)hud_m; vg = (VG *)(od + HO); sb = (Subida *)(vg + HV); max_ord = HO; max_vg = HV; nsb = hn; static u32 reg[128][2]; static int ya; u32 mg = marco_grande;
-    if (!ya) { ya = 1; reg[0x40][0] = 511 << 16; reg[0x40][1] = 447 << 16; reg[0x18][0] = 28672; reg[0x18][1] = 29184; } memcpy(gsr, reg, sizeof gsr); marco_grande = 0; gs_empieza(); hud_crece = dib_grande && !log_dia && log_modo() != 2 && log_modo() != 6; int n = lee_cadena(log_hud[0], log_hud[1]); hud_crece = 0;
+    if (!ya) { ya = 1; reg[0x40][0] = 511 << 16; reg[0x40][1] = 447 << 16; reg[0x18][0] = 28672; reg[0x18][1] = 29184; } memcpy(gsr, reg, sizeof gsr); marco_grande = 0; gs_empieza(); { int md = log_modo(), es = md == 2 || md == 6; hud_crece = log_dia ? 0 : es ? dib_subt ? 6 : 0 : (dib_grande ? 1 : 0) | (dib_subt == 2 ? 2 : 0); } int n = lee_cadena(log_hud[0], log_hud[1]); hud_crece = 0;
     { static int c; if (c++ % 300 == 0) anota("marcador: %d etiquetas, %d ordenes, %d vertices, %d subidas", n, nod, nvg, nsb); }
 #if defined VEHUD || defined VEDIA
     { static int t; if ((log_dia || n > 60) && ++t == (log_dia ? 500 : 20)) for (int i = 0; i < nod; i++) { Orden *q = &od[i]; anota(" ord %d prim %d tme %d mezcla %d a0 %02x fix %x prueba %x col %08x n %d xy %.0f %.0f %.0f %.0f uv %.1f %.1f tex %08x%08x st %d sp %d", i, q->prim, q->tme, q->mezcla, q->a0, (unsigned)q->fix, (unsigned)q->prueba, (unsigned)vg[q->v0].c, q->nv, vg[q->v0].x, vg[q->v0].y, vg[q->v0 + 1].x, vg[q->v0 + 1].y, vg[q->v0 + 1].u, vg[q->v0 + 1].v, (unsigned)(q->tex0 >> 32), (unsigned)q->tex0, q->st, q->sp); } }

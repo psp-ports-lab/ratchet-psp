@@ -324,6 +324,160 @@ JB_{a:x}:
     sw $0, {S(4, 4)}
     sw $0, {S(5, 4)}
 ''')
+# V (coll_line): lo que la línea choca con el escenario fijo solo depende de los dos puntos, las opciones y el mapa de choques, y muchas consultas se repiten (enemigos quietos,
+# sombras, el piso bajo cada objeto). Se guarda eso (choque_mem: 128 entradas de 192 bytes) y la lista de casillas; los objetos, que se mueven, se miran siempre.
+# Ojo: S733 (con S730) es una constante de todo el código traducido; aquí solo se pisan C700, C710 y C720.
+# Entrada: puntos y opciones (8 palabras), cara, fracción, palabras de la lista, punto, normal y triángulo (15) y la lista (hasta 18).
+VEC = 'VECHOQUE' in os.environ      # prueba: calcula también los aciertos y los compara (choque_n: aciertos y distintos)
+V1 = busca('V', [0x482de800, 0x700c4dc8, 0xae003800, 0x70094ec8, 0xae093804, 0x700d6b3e, 0x1c800011, 0x22083ffc, 0x3181ffff])
+V2 = busca('V', [0x00000000, 0x4bcd68ea, 0x96033804, 0x22013808, 0x22023804, 0x70031e88, 0x20150000, 0x4b03183d, 0x4b0360ca, 0x700318b7])
+if V1 and V2:
+    a, f = V1[0], V2[0] - 4; assert f - a == 0x680
+    PT = ('-11376', '-11360', '-11344')
+    lee = ''.join(f'    lw ${r}, {4 * k}($3)\n    xor ${r}, ${r}, ${q}\n    or $2, $2, ${r}\n' for k, (r, q) in enumerate(((1, 5), (1, 6), (1, 7), (1, 9), (1, 10), (1, 11), (1, 15), (1, 24))))
+    hilo(f"""#@ {a:x} {a:x}
+    lui $25, %hi(choque_pend)
+    sw $0, %lo(choque_pend)($25)
+    mfv $5, S620
+    mfv $6, S621
+    mfv $7, S622
+    mfv $9, S630
+    mfv $10, S631
+    mfv $11, S632
+    andi $15, $19, 0xffff
+    sll $2, $5, 5
+    addu $2, $2, $5
+    xor $2, $2, $6
+    sll $3, $2, 5
+    addu $2, $2, $3
+    xor $2, $2, $7
+    sll $3, $2, 5
+    addu $2, $2, $3
+    xor $2, $2, $9
+    sll $3, $2, 5
+    addu $2, $2, $3
+    xor $2, $2, $10
+    sll $3, $2, 5
+    addu $2, $2, $3
+    xor $2, $2, $11
+    srl $3, $2, 15
+    xor $2, $2, $3
+    srl $3, $2, 7
+    xor $2, $2, $3
+    xor $2, $2, $15
+    andi $2, $2, 127
+    sll $3, $2, 7
+    sll $2, $2, 6
+    addu $3, $3, $2
+    lui $2, %hi(choque_mem)
+    addiu $2, $2, %lo(choque_mem)
+    addu $3, $3, $2
+    move $2, $0
+{lee}    bne $2, $0, VF_{a:x}
+    lw $1, 40($3)
+    beq $1, $0, VF_{a:x}
+    nop
+""" + ("""    lui $2, %hi(choque_ve)
+    addiu $2, $2, %lo(choque_ve)
+    sw $3, 4($2)
+    addiu $1, $2, 64
+    sw $1, %lo(choque_pend)($25)
+    j VN_{a:x}
+    nop
+""".replace('{a:x}', f'{a:x}') if VEC else f"""    lw $22, 32($3)
+    lv.s S530, 36($3)
+    vone.t C300
+    beq $22, $0, VL_{a:x}
+    sra $2, $22, 31
+    sw $2, -11932($28)
+    lv.q C700, 48($3)
+    lv.q C710, {PT[0]}($28)
+    vmov.t C710, C700
+    sv.q C710, {PT[0]}($28)
+    lv.q C700, 64($3)
+    lv.q C710, {PT[1]}($28)
+    vmov.t C710, C700
+    sv.q C710, {PT[1]}($28)
+    lv.q C700, 80($3)
+    lv.q C710, {PT[2]}($28)
+    vmov.t C710, C700
+    sv.q C710, {PT[2]}($28)
+    lv.s S600, 60($3)
+    lv.s S601, 76($3)
+    lv.s S602, 92($3)
+    lv.s S610, 96($3)
+    lv.s S611, 100($3)
+    lv.s S612, 104($3)
+VL_{a:x}:
+    addu $5, $16, $28
+    addiu $3, $3, 108
+VK_{a:x}:
+    lw $2, 0($3)
+    addiu $1, $1, -1
+    addiu $3, $3, 4
+    sw $2, 14340($5)
+    bne $1, $0, VK_{a:x}
+    addiu $5, $5, 4
+    j L_{f:x}
+    nop
+""") + f"""VF_{a:x}:
+    sw $5, 0($3)
+    sw $6, 4($3)
+    sw $7, 8($3)
+    sw $9, 12($3)
+    sw $10, 16($3)
+    sw $11, 20($3)
+    sw $15, 24($3)
+    sw $24, 28($3)
+    sw $0, 40($3)
+    sw $3, %lo(choque_pend)($25)
+VN_{a:x}:
+#@ {f:x} {f:x}
+    lui $25, %hi(choque_pend)
+    lw $3, %lo(choque_pend)($25)
+    beq $3, $0, VT_{a:x}
+    sw $0, %lo(choque_pend)($25)
+    sw $22, 32($3)
+    sv.s S530, 36($3)
+    lv.q C700, {PT[0]}($28)
+    lv.q C710, {PT[1]}($28)
+    lv.q C720, {PT[2]}($28)
+    vmov.s S703, S600
+    vmov.s S713, S601
+    vmov.s S723, S602
+    sv.q C700, 48($3)
+    sv.q C710, 64($3)
+    sv.q C720, 80($3)
+    sv.s S610, 96($3)
+    sv.s S611, 100($3)
+    sv.s S612, 104($3)
+    addu $5, $16, $28
+    lw $2, 14340($5)
+    sw $2, 108($3)
+    move $1, $0
+    lui $15, 0x3f80
+VG_{a:x}:
+    lw $2, 14344($5)
+    addiu $1, $1, 1
+    addu $4, $1, $1
+    sltiu $4, $4, 20
+    beq $4, $0, VT_{a:x}
+    sw $2, 112($3)
+    beq $2, $15, VH_{a:x}
+    lw $4, 14348($5)
+    sw $4, 116($3)
+    addiu $5, $5, 8
+    j VG_{a:x}
+    addiu $3, $3, 8
+VH_{a:x}:
+    sll $1, $1, 1
+    sll $2, $1, 2
+    subu $3, $3, $2
+    sw $1, 48($3)
+""" + ("""    jal choque_compara_asm
+    nop
+""" if VEC else '') + f"""VT_{a:x}:
+""")
 # K (FastTweenColor): mezcla dos colores de 4 bytes, a * (1 - t) + b * t, y corta los decimales. Con t entre 0 y 1 el empaque lo hace la VFPU; si no, byte a byte, como el original
 for a in busca('K', [0x70042688, 0x44016000, 0x70042588, 0x70052e88, 0x70052d88]):
     hilo(f'''#@ {a:x} {a + 0x48:x}
@@ -573,4 +727,139 @@ UQ_{a:x}:
     sw $24, 12($1)
 UR_{a:x}:
 """ if VEP else ""}''')
+# O (coll_line contra los objetos) y Q (coll_sphere contra los objetos): recorren los objetos anotados en cada casilla y descartan casi todos por distancia. El original
+# pasa cada uno por la memoria 128 bits a la vez. Aquí se descartan con las mismas cuentas, en el mismo orden; el que queda sigue por el código de siempre, que las repite.
+VEO = 'VEOBJ' in os.environ      # prueba: el original recorre todo y cada objeto que deja pasar tiene que ser el que eligió el bucle corto (oq_n: iguales y distintos)
+def lista(t, a, fin, sal, pasa, propio, cuenta, queda):
+    hilo(f"""#@ {a:x} {a:x}
+""" + (f"""    lui $1, %hi(oq_esp)
+    lw $2, %lo(oq_esp)($1)
+    addiu $1, $0, -1
+    bne $2, $1, {t}V_{a:x}
+    nop
+    sw $23, -12272($28)
+""" if VEO else '') + f"""    lw $5, -12040($28)
+    addu $1, $28, $25
+    lw $10, {fin}($1)
+    addu $23, $23, $28
+    addu $5, $5, $28
+    addu $10, $10, $28
+    addu $20, $18, $28
+{t}B_{a:x}:
+    beq $23, $10, {t}S_{a:x}
+    lhu $24, 0($23)
+    addiu $23, $23, 2
+    sll $24, $24, 8
+    addu $24, $24, $5
+    beq $24, $20, {t}B_{a:x}
+    nop
+{propio}    lv.q C010, 0($24)
+{cuenta}    mfv $1, S020
+    bgtz $1, {t}B_{a:x}
+    nop
+    lw $2, 148($24)
+    beq $2, $0, {t}B_{a:x}
+    nop
+    subu $24, $24, $28
+""" + (f"""    addu $1, $24, $28
+    lw $2, 156($1)
+    beq $2, {'$17' if t == 'Q' else '$28'}, {t}B_{a:x}
+    nop
+    lui $1, %hi(oq_esp)
+    sw $24, %lo(oq_esp)($1)
+    j {t}V_{a:x}
+    lw $23, -12272($28)
+{t}S_{a:x}:
+    lui $1, %hi(oq_esp)
+    sw $0, %lo(oq_esp)($1)
+    lw $23, -12272($28)
+{t}V_{a:x}:
+""" if VEO else f"""    subu $23, $23, $28
+{queda}{t}S_{a:x}:
+    subu $23, $23, $28
+    move $1, $23
+    j L_{sal:x}
+    move $24, $0
+"""))
+    if VEO:
+        for b, q in (pasa, '$24'), (sal, '$0'): hilo(f"""#@ {b:x} {b:x}
+    sw $3, -12272($28)
+    lui $1, %hi(oq_esp)
+    lw $2, %lo(oq_esp)($1)
+    addiu $3, $0, -1
+    beq $2, $3, {t}Y_{b:x}
+    sw $3, %lo(oq_esp)($1)
+    xor $2, $2, {q}
+    sltu $2, $0, $2
+    sll $2, $2, 2
+    lui $1, %hi(oq_n)
+    addiu $1, $1, %lo(oq_n)
+    addu $1, $1, $2
+    lw $2, 0($1)
+    addiu $2, $2, 1
+    sw $2, 0($1)
+{t}Y_{b:x}:
+    lw $3, -12272($28)
+""")
+for a in busca('O', [0x96f80000, 0x71e013a9, 0x8f210000, 0x0018c200, 0x12e1ffe9, 0x0302c020, 0xdb010000, 0x22f70002, 0x1312fff7, 0x32610009, 0x4bde08ac, 0x4a2108ea, 0x97020034]):
+    lista('O', a, 0, a - 0x48, a + 0xb8, f'''    andi $1, $19, 9
+    beq $1, $0, OP_{a:x}
+    lhu $2, 52($24)
+    andi $2, $2, 0x4000
+    beq $2, $0, OB_{a:x}
+    nop
+OP_{a:x}:
+''', '''    vsub.t C020, C010, C620
+    vmul.s S033, S013, S013
+    vmul.t C020, C020, C510
+    vadd.s S720, S020, S021
+    vmul.s S700, S300, S022
+    vadd.s S020, S720, S700
+    vmax.s S020, S020, S000
+    vmin.s S020, S020, S530
+    vadd.t C720, C620, C000
+    vscl.t C700, C310, S020
+    vadd.t C020, C720, C700
+    vsub.t C020, C020, C010
+    vmul.t C020, C020, C020
+    vsub.s S720, S020, S033
+    vmul.s S700, S300, S021
+    vadd.s S720, S720, S700
+    vmul.s S700, S300, S022
+    vadd.s S020, S720, S700
+''', f'''    andi $1, $19, 9
+    j L_{a + 0x28:x}
+    sw $1, -12272($28)
+''')
+for a in busca('Q', [0x96f80000, 0x71e013a9, 0x8f210004, 0x0018c200, 0x12e1fff7, 0x0302c020, 0xdb010000, 0x22f70002, 0x1312fff7, 0, 0x4b01f0c3, 0x4bdf08ac, 0x8f140094], False):
+    lista('Q', a, 4, a - 0x10, a + 0x80, '', '''    vadd.s S030, S620, S013
+    vsub.t C020, C010, C630
+    vmul.s S030, S030, S030
+    vmul.t C020, C020, C020
+    vsub.s S720, S020, S030
+    vmul.s S700, S510, S021
+    vadd.s S720, S720, S700
+    vmul.s S700, S510, S022
+    vadd.s S020, S720, S700
+''', f'''    j L_{a + 0x28:x}
+    nop
+''')
+# W (eval_marked_moby_joints y su gemela): matriz del hueso por la de su padre. La cuarta columna del padre va por 1 y las otras filas traen w = 0, así que es un
+# producto de matrices entero. C530 puede ser de quien llama: se guarda y se repone.
+for a in busca('W', [0x4bc99ce8, 0x4bf061bc, 0x4bf068bd, 0x4bf0750a, 0x4bf161bc, 0x4bf168bd, 0x4bf1754a, 0x4bf261bc, 0x4bf268bd, 0x4bf2758a, 0x4bf361bc, 0x4bf368bd, 0x4bf370be, 0x4be07dcb, 0xf8f4ffc0, 0xf8f5ffd0, 0xf8f6ffe0, 0x14ecffbc, 0xf8f7fff0, 0x03e00008], False):
+    hilo(f'''#@ {a:x} {a:x}
+    vadd.t C430, C430, C210
+    vmov.q C710, C530
+    vmmul.q M500, M300, M400
+    addu $1, $28, $7
+    sv.q C530, -11408($28)
+    sv.q C500, -64($1)
+    sv.q C510, -48($1)
+    sv.q C520, -32($1)
+    sv.q C530, -16($1)
+    bne $7, $12, L_{a - 0xc8:x}
+    vmov.q C530, C710
+    j L_{a + 0x4c:x}
+    nop
+''')
 open(sys.argv[2], 'w', newline='\n').write(''.join(out)); print('tramos', len(out))

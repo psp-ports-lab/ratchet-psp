@@ -28,7 +28,7 @@ typedef struct { int meta, tipo, ban, rango, paso, sig, h1, h2, tic; } Lfo;
 enum { LIBRE, PIDE, SUENA };
 #define NM 40
 typedef struct { volatile int est; volatile int serie; int padre, sonido, grano, cuenta, vol0, pan0, vol, pan, pm, pb, cvol, cpan, cpm, cpb, lvol, lpan, lpm, lpb, grupo, fin, salta, tocar, saltar, nac; s8 reg[4]; Lfo lfo[4]; const Efecto *e; } Son;
-typedef struct { int son, serie; const Tono *t; int vol, pan, izq, der, grupo, tope; } Voz;
+typedef struct { int son, serie; const Tono *t; int vol, pan, izq, der, grupo, tope, ini; } Voz;
 typedef struct { u32 sector, pos, bytes, rep; } Pista;
 #define NS 3                                /* dos de música, porque al cambiar de pista suena un puente sobre la que se va, y una de habla */
 #define HABLA 2
@@ -73,7 +73,12 @@ static void aplica(Son *s)
     int v1 = rec((s->vol * s->vol0 >> 10) + s->lvol, 0, 127), p1 = gira(s->pan + s->lpan); if (v1 == s->cvol && p1 == s->cpan) return; s->cvol = v1; s->cpan = p1;
     VOCES(s) { lado(127, v1, V[v].vol, p1 + V[v].pan, &V[v].izq, &V[v].der); volumen(v, V[v].izq, V[v].der, V[v].grupo); }
 }
-static void afina(Son *s) { s->cpm = s->pm + s->lpm; s->cpb = rec(s->pb + s->lpb, -32768, 32767); VOCES(s) reg(v, 2, tono(V[v].t, s->cpb, s->cpm, 60)); }
+static int plazo(const Tono *t, int paso);
+static void afina(Son *s)
+{
+    s->cpm = s->pm + s->lpm; s->cpb = rec(s->pb + s->lpb, -32768, 32767);
+    VOCES(s) { int p = tono(V[v].t, s->cpb, s->cpm, 60); reg(v, 2, p); if (V[v].tope) { int q = plazo(V[v].t, p); if (q && V[v].ini + q > V[v].tope) V[v].tope = V[v].ini + q; } }      /* más grave dura más: el plazo se alarga */
+}
 static void hijos(Son *s, int op, int a, int b);
 static void pon_vol(Son *s, int vol, int pan) { if (vol != QUEDA_V) s->vol = vol >= 0 ? vol : -1024 * vol / 127; if (pan == PAN_INI) s->pan = s->e->pan; else if (pan != QUEDA_P) s->pan = pan; aplica(s); hijos(s, 0, s->vol * s->vol0 / 127, pan); }
 static void pon_pb(Son *s, int pb) { s->pb = pb; afina(s); hijos(s, 1, pb, 0); }
@@ -82,11 +87,10 @@ static void para(Son *s) { s->fin = 1; VOCES(s) suelta_voz(v, 0); hijos(s, 3, 0,
 static void hijos(Son *s, int op, int a, int b) { for (int i = 0; i < NM; i++) if (S[i].est == SUENA && S[i].padre == s - S) { if (op == 0) pon_vol(S + i, a, b); if (op == 1) pon_pb(S + i, a); if (op == 2) pon_pm(S + i, a); if (op == 3) para(S + i); } }
 static int valor(Son *s, int x, int d) { if (x >= 0) return x; int r = x >= -4 ? s->reg[-x - 1] : x == -5 ? al() % d : regb[(-x - 6) & 15]; return x == -5 ? r : d == 360 ? 360 * abs(r) / 127 : abs(r); }
 static s8 *registro(Son *s, int r) { return r < 0 ? regb + ((-r - 1) & 15) : s->reg + (r & 3); }
-static int plazo(const Tono *t, int paso);
 static void toca(Son *s, const Tono *t)
 {
     int v = -1, peor = 1 << 30, cual = -1; for (int i = 0; i < VOZ_S; i++) { if (V[i].son < 0) { v = i; break; } int f = V[i].izq + V[i].der + (V[i].t->prio << 9); if (f < peor) peor = f, cual = i; } if (v < 0) v = cual; if (t->ban & 8) return;      /* ruido: Veldin no lo usa */
-    s->cvol = rec((s->vol * s->vol0 >> 10) + s->lvol, 0, 127); s->cpan = gira(s->pan + s->lpan); Voz *w = V + v; w->son = s - S; w->t = t; w->grupo = s->grupo; { int q = plazo(t, tono(t, s->cpb, s->cpm, 60)); w->tope = q ? tics + q : 0; } w->vol = valor(s, t->vol, 127); w->pan = gira(valor(s, t->pan, 360));
+    s->cvol = rec((s->vol * s->vol0 >> 10) + s->lvol, 0, 127); s->cpan = gira(s->pan + s->lpan); Voz *w = V + v; w->son = s - S; w->t = t; w->grupo = s->grupo; { int q = plazo(t, tono(t, s->cpb, s->cpm, 60)); w->tope = q ? tics + q : 0; w->ini = tics; } w->vol = valor(s, t->vol, 127); w->pan = gira(valor(s, t->pan, 360));
     lado(127, s->cvol, w->vol, s->cpan + w->pan, &w->izq, &w->der); volumen(v, w->izq, w->der, w->grupo); reg(v, 2, tono(t, s->cpb, s->cpm, 60)); reg(v, 3, t->a1); reg(v, 4, t->a2);
     spu_set_addr(ENT(v / 24, v % 24, 0x20), base + t->muestra); spu_set_switch(ENT(v / 24, 0, 0x15), 1 << v % 24);
 }

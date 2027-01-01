@@ -126,11 +126,14 @@ static void dib_pon_niebla(void)
 }
 static u32 fondo(void) { const u32 *c = (u32 *)&R8(0x16cb40 + 0x23c); return 0xFF000000 | (c[0] & 255) | (c[1] & 255) << 8 | (c[2] & 255) << 16; }
 #include "escena.h"
+#include "cielo.h"
+#define LUCES 0x17ffc0      /* 16 filas de color, dirección, color, dirección; detrás, 8 luces de punto: color, posición y radio */
+#include "luces.h"
 static void escena_ordenada(void)
 {
-    n_vert = n_obj = n_pose = t_pose = dib_binds = 0; junta_piezas(); if (ncar) sceKernelDcacheWritebackRange(car_l[car_k], ncar * sizeof car_l[0][0]);
+    n_vert = n_obj = n_pose = t_pose = dib_binds = 0; esc_arranca();
     dib_pon_niebla(); sceGuClearColor(fondo()); sceGuClearDepth(0); sceGuClear(GU_COLOR_BUFFER_BIT | GU_DEPTH_BUFFER_BIT); sceGuSetMatrix(GU_PROJECTION, (ScePspFMatrix4 *)&mp); sceGuDisable(GU_LIGHTING); sceGuEnable(GU_CLIP_PLANES);
-    if (!cielo_tarde) cielo(); sceGuSetMatrix(GU_VIEW, (ScePspFMatrix4 *)&mv); suelta_grupo(0); suelta_grupo(1); if (cielo_tarde) cielo(); suelta_fundidos(); suelta_grupo(2); suelta_grupo(3); dib_piezas = npz; sceGuEnable(GU_FOG);
+    if (!cielo_tarde) cielo_juego(); sceGuSetMatrix(GU_VIEW, (ScePspFMatrix4 *)&mv); grupo(0); grupo(1); luces_suelo(); if (cielo_tarde) cielo_juego(); fundidos(); grupo(2); grupo(3); sceGuEnable(GU_FOG);
 }
 static int ult_tex; static void pon_tex(int t) { if (t == 0xFFFF) t = C->ntex; if (t != ult_tex) { sceGuCallList(ltex[t]); ult_tex = t; dib_binds++; } }
 
@@ -141,7 +144,6 @@ static float orig[3];      /* los móviles se ponen respecto a la cámara: el GE
 /* La luz de cada objeto móvil, como el original: su color de ambiente (+0x3c), dos luces direccionales de la tabla del nivel (+0x38: fila, otra fila y cuánto
  * pesa la segunda, de 256) y las luces de punto que lo alcancen, sumadas en una sola. En la tabla 1 es el color de la textura y la PSP llega hasta ahí: las
  * luces van a la mitad y el GE duplica al final. La dirección guardada es hacia donde va la luz. */
-#define LUCES 0x17ffc0      /* 16 filas de color, dirección, color, dirección; detrás, 8 luces de punto: color, posición y radio */
 static u32 luz_a, luz_b, luz_c[3]; static int luz_p, dobla2, brillo; static u32 brillo_c;
 static u32 medio(const float *c, float k) { u32 v = 0; for (int i = 0; i < 3; i++) { int x = c[i] * k * 127.5f + .5f; v |= (x < 0 ? 0 : x > 255 ? 255 : x) << i * 8; } return 0xFF000000 | v; }
 static void pon_luz(int n, const float *d, u32 c) { luz_c[n] = c & 0xFFFFFF; if (!(c & 0xFFFFFF)) { sceGuDisable(GU_LIGHT0 + n); return; } ScePspFVector3 v = { -d[0], -d[1], -d[2] }; sceGuEnable(GU_LIGHT0 + n); sceGuLight(n, GU_DIRECTIONAL, GU_DIFFUSE, &v); sceGuLightColor(n, GU_DIFFUSE, c); }
@@ -240,18 +242,20 @@ static void moviles(void)
     /* primero los objetos fijos del nivel y, desde *0x16009c, los que crea el juego: llave, tornillos, pedazos, disparos. El estado 255 cierra la lista. */
     for (u32 m = a; m < fin && m < 0x2000000; m += 0x100) {
         u8 st = R8(m + 0x20); if (st == 255) break; if (st >= 0x80 || !R32(m + 0x24)) continue;
-        int cl = *(s16 *)&R8(m + 0xa6), c = cl >= 0 && cl < 4096 ? clase_de[cl] : -1; u16 fl = *(u16 *)&R8(m + 0x34), oc = *(u16 *)&R8(m + 0x36);
+        u16 fl = *(u16 *)&R8(m + 0x34), oc = *(u16 *)&R8(m + 0x36);
         const float *q0 = RF(m); float esf[4] = { q0[0] * (1 / 1024.f), q0[1] * (1 / 1024.f), q0[2] * (1 / 1024.f), q0[3] * (1 / 1024.f) };
         float d = (fl & 0x81) || (oc != 0x7f80 && !(ve[(oc >> 8) & 127] & oc & 255)) ? -1 : entra(esf, *(s16 *)&R8(m + 0x32)), resta = (*(s16 *)&R8(m + 0x32) < 500 ? *(s16 *)&R8(m + 0x32) : 500) - d; if (resta < 0) d = -1;
 #ifdef NAVE      /* prueba: la nave guardada fuera del mapa, siempre a la vista */
-        if (cl == 531) d = 1;
+        if (*(s16 *)&R8(m + 0xa6) == 531) d = 1;
 #else
-        if (cl == 531 && fabsf(*RF(m + 0x10) - 20) < 1 && fabsf(*RF(m + 0x14) - 20) < 1) d = -1;      /* está fuera del mapa y no se dibuja: que el juego no gaste tiempo en moverla */
+        if (d >= 0 && fabsf(*RF(m + 0x10) - 20) < 1 && fabsf(*RF(m + 0x14) - 20) < 1 && *(s16 *)&R8(m + 0xa6) == 531) d = -1;      /* está fuera del mapa y no se dibuja: que el juego no gaste tiempo en moverla */
 #endif
         R8(m + 0x31) = d >= 0;       /* el juego usa este dato para decidir a quién actualiza */
         if (!*(s16 *)&R8(m + 0x32)) continue;      /* distancia 0: muros invisibles, solo chocan */
-        if (c < 0 && d >= 0 && cl >= 0 && cl < 4096) { static u8 av[4096]; if (!av[cl]) { av[cl] = 1; const float *w = RF(m + 0x10); anota("sin modelo: clase %d, modelo %06x, en %.0f %.0f %.0f", cl, (unsigned)R32(m + 0x24), w[0], w[1], w[2]); } }
-        if (d < 0 || c < 0) continue;
+        if (d < 0) continue;
+        int cl = *(s16 *)&R8(m + 0xa6), c = cl >= 0 && cl < 4096 ? clase_de[cl] : -1;      /* la clase está en otra línea de la caché: solo se lee la de los que se ven */
+        if (c < 0 && cl >= 0 && cl < 4096) { static u8 av[4096]; if (!av[cl]) { av[cl] = 1; const float *w = RF(m + 0x10); anota("sin modelo: clase %d, modelo %06x, en %.0f %.0f %.0f", cl, (unsigned)R32(m + 0x24), w[0], w[1], w[2]); } }
+        if (c < 0) continue;
         /* los últimos 16 metros antes de su distancia límite se va desvaneciendo */
         int al = resta < 16 ? resta * 8 : 128; al = al * R8(m + 0x23) >> 7; if (!al) continue;
         if (al < 128 || fl & 0x200) { if (nt < 96) { tr[nt].m = m; tr[nt].c = c; tr[nt].d = d; tr[nt].al = al > 128 ? 128 : al; tr[nt++].r = esf[3]; continue; } if (R8(m + 0x23) < 128 || fl & 0x200) continue; }
@@ -326,11 +330,11 @@ void dib_inicia(const char *d)
 #endif
 }
 /* Cuánto se usó cada malla: medirlo toma un rato, así que se guarda en uso.bin y la siguiente vez se lee. */
-int dib_uso(int guarda) { char p[256]; snprintf(p, sizeof p, "%suso.bin", dir); u32 c[2] = { C->nm, C->ntex }, l[2]; SceUID f = sceIoOpen(p, guarda ? PSP_O_WRONLY | PSP_O_CREAT | PSP_O_TRUNC : PSP_O_RDONLY, 0777); if (f < 0) return 0; int ok = 0; if (guarda) ok = sceIoWrite(f, c, 8) == 8 && sceIoWrite(f, uso, sizeof uso) == sizeof uso; else { ok = sceIoRead(f, l, 8) == 8 && l[0] == c[0] && l[1] == c[1] && sceIoRead(f, uso, sizeof uso) == sizeof uso; if (!ok) memset(uso, 0, sizeof uso); } sceIoClose(f); return ok; }
+int dib_uso(int guarda) { junta_uso(); char p[256]; snprintf(p, sizeof p, "%suso.bin", dir); u32 c[2] = { C->nm, C->ntex }, l[2]; SceUID f = sceIoOpen(p, guarda ? PSP_O_WRONLY | PSP_O_CREAT | PSP_O_TRUNC : PSP_O_RDONLY, 0777); if (f < 0) return 0; int ok = 0; if (guarda) ok = sceIoWrite(f, c, 8) == 8 && sceIoWrite(f, uso, sizeof uso) == sizeof uso; else { ok = sceIoRead(f, l, 8) == 8 && l[0] == c[0] && l[1] == c[1] && sceIoRead(f, uso, sizeof uso) == sizeof uso; if (!ok) memset(uso, 0, sizeof uso); } sceIoClose(f); return ok; }
 void dib_uso_parejo(void) { for (u32 i = 0; i < C->nm; i++) uso[i] = 1; }
 /* Presta la memoria de una lista de dibujo para un video. El GE tiene que estar quieto. */
 static int muestra_f = -1;      /* formato que tiene la pantalla; el video la deja en 32 bits */
-u8 *dib_presta(u32 *tam) { muestra_f = -1; *tam = NLISTA * 4; return (u8 *)lista[0]; } /* La última imagen de un video pasa a ser la del juego. */
+u8 *dib_presta(u32 *tam) { muestra_f = -1; esc_sucia = 1; *tam = NLISTA * 4; return (u8 *)lista[0]; } /* La última imagen de un video pasa a ser la del juego. */
 void dib_pon(const u16 *m) { for (int k = 0; k < 2; k++) memcpy((void *)(0x44000000 + PANT[k]), m, 512 * 272 * 2); }
 u8 *dib_otra(void) { return (u8 *)lista[1]; }
 /* calor.bin (tools/calor.py): bytes que el GE lee por imagen de cada textura y de cada paleta, contados en la PC sobre todo el nivel. */
@@ -365,7 +369,7 @@ void dib_texturas(int si)
 #endif
     for (u32 t = 0; t < C->ntex; t++) { pes[t] = 0; for (int i = 0; i < T[t].niv; i++) { u32 h = T[t].h >> i; pes[t] += (T[t].bw[i] * (h < 8 ? 8 : h) + 63) & ~63; } }
     int calor = si && lee_calor(pb, pc);
-    if (!calor) for (u32 i = 0; i < C->nm; i++) if (uso[i]) { Parte *p = (Parte *)(B + M[i].partes); for (int k = 0; k < M[i].np; k++) if (p[k].tex != 0xFFFF && (!k || p[k].tex != p[k - 1].tex)) pb[p[k].tex] += uso[i], pc[p[k].tex] += uso[i]; }
+    junta_uso(); if (!calor) for (u32 i = 0; i < C->nm; i++) if (uso[i]) { Parte *p = (Parte *)(B + M[i].partes); for (int k = 0; k < M[i].np; k++) if (p[k].tex != 0xFFFF && (!k || p[k].tex != p[k - 1].tex)) pb[p[k].tex] += uso[i], pc[p[k].tex] += uso[i]; }
     for (u32 t = 0; t < C->ntex; t++) tot += pb[t] + pc[t];
     while (si) {
         int m = -1, pal = 0; float mp_ = 0; for (u32 t = 0; t < C->ntex; t++) {
@@ -426,7 +430,7 @@ void dib_arma(int k)
     for (int i = 0; i < 3; i++) { float f = fx[i], u = fu[i]; fx[i] = f * .985f - u * .17f; fu[i] = u * .985f + f * .17f; }
 #endif
     ejes();
-    sceGuStart(GU_SEND, lista[k]); sceGuDrawBufferList(psm, (void *)PANT[k], ANCHO); pon_nitidez(); u32 t0 = us(); if (ordenado) escena_ordenada(); else { escena(CIELO | TERR | TIES | SHRUB, 0); dib_binds = dib_piezas = 0; } u32 t1 = us(); moviles(); u32 t2 = us(); efectos(); u32 t3 = us(); dib_t[0] += t1 - t0; dib_t[1] += t2 - t1; dib_t[2] += t3 - t2; if (hud_ps2) hud_ps2(); marcador(k); { int n = sceGuFinish() / 4; if (n > (int)dib_lista) dib_lista = n; if (n > NLISTA) { anota("LISTA DESBORDADA %d", n); sceKernelSleepThread(); } } sceKernelDcacheWritebackAll();
+    sceGuStart(GU_SEND, lista[k]); sceGuDrawBufferList(psm, (void *)PANT[k], ANCHO); pon_nitidez(); u32 t0 = us(); if (ordenado) escena_ordenada(); else { escena(CIELO | TERR | TIES | SHRUB, 0); dib_binds = dib_piezas = 0; } u32 t1 = us(); moviles(); u32 t2 = us(); efectos(); u32 t3 = us(); dib_t[0] += t1 - t0; dib_t[1] += t2 - t1; dib_t[2] += t3 - t2; if (hud_ps2) hud_ps2(); marcador(k); escena_une(); { int n = sceGuFinish() / 4; if (n > (int)dib_lista) dib_lista = n; if (n > NLISTA - ESC_SAL) { anota("LISTA DESBORDADA %d", n); sceKernelSleepThread(); } } sceKernelDcacheWritebackAll();
     dib_poses = n_pose; dib_objetos = n_obj; dib_vert = n_vert; dib_t_poses = t_pose;
 }
 #ifdef MENU
@@ -445,7 +449,7 @@ void dib_arma_titulo(int k, int actores, const void *logo, int al, const void *l
     sceGuEnable(GU_TEXTURE_2D); sceGuTexFunc(GU_TFX_MODULATE, GU_TCC_RGBA); sceGuTexFilter(GU_LINEAR, GU_LINEAR); sceGuTexWrap(GU_CLAMP, GU_CLAMP); sceGuTexScale(1, 1); sceGuTexOffset(0, 0);
     cartel_titulo(logo, 0, 236, 16, 256, 128, al); cartel_titulo(letra, pal, 160, 368, 192, 96, al2);
     if (negro > 0) { typedef struct { u32 c; float x, y, z; } P; P *q = sceGuGetMemory(2 * sizeof *q); q[0] = (P){ (u32)(negro > 255 ? 255 : negro) << 24, 0, 0, 0 }; q[1] = (P){ q[0].c, 480, 272, 0 }; sceGuDisable(GU_TEXTURE_2D); sceGuDrawArray(GU_SPRITES, GU_COLOR_8888 | GU_VERTEX_32BITF | GU_TRANSFORM_2D, 2, 0, q); }
-    gs_deja(); sceGuFinish(); sceKernelDcacheWritebackAll();
+    gs_deja(); escena_une(); sceGuFinish(); sceKernelDcacheWritebackAll();
 }
 #endif
 #ifdef EXPLORA
@@ -462,7 +466,7 @@ void dib_arma_quieto(int k, float t)
         if (piel) { u32 a = us(); posa(o->moby, t + (o - I) * .37f); t_pose += us() - a; n_pose++; } n_vert += M[m].nv; n_obj++; USA(m); if (piel) { partes_piel(m, o->mat, 0); continue; } modelo(o->mat);
         for (int i = 0; i < M[m].np; i++) { pon_tex(q[i].tex); sceGuCallList(geo[p0[m] + i]); }
     }
-    luces(0); { int n = sceGuFinish() / 4; if (n > (int)dib_lista) dib_lista = n; if (n > NLISTA) { anota("LISTA DESBORDADA %d", n); sceKernelSleepThread(); } } sceKernelDcacheWritebackAll(); dib_poses = n_pose; dib_objetos = n_obj; dib_vert = n_vert; dib_t_poses = t_pose;
+    luces(0); escena_une(); { int n = sceGuFinish() / 4; if (n > (int)dib_lista) dib_lista = n; if (n > NLISTA - ESC_SAL) { anota("LISTA DESBORDADA %d", n); sceKernelSleepThread(); } } sceKernelDcacheWritebackAll(); dib_poses = n_pose; dib_objetos = n_obj; dib_vert = n_vert; dib_t_poses = t_pose;
 }
 #endif
 void dib_manda(int k) { dib_t_fin = 0; sceGuSendList(GU_TAIL, lista[k], 0); }

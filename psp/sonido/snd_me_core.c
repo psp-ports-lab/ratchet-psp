@@ -170,22 +170,50 @@ void me_step(volatile me_box *b) {
 #define REPASA 0x1F0000
 #endif
 #endif
+/* Los encargos que no son de sonido usan el final de la memoria propia, detrás de las muestras decodificadas. El sonido no espera: el encargo le cede el turno
+ * cada tanto (cede). Al terminar se baja y se suelta la caché entera. */
+#define ME_SEQ (*(unsigned int *)(ME_LOCAL + 0x7FD0))
+#define ME_CAJA (*(volatile me_box **)(ME_LOCAL + 0x7FD4))
+#define ME_OTROS (ME_SLOTS + ME_SLOTS_SIZE)
+#ifdef ME_HILO
+#define CACHE_ENTERA() ((void)0)
+#define SIN_TLB(f) (f)
+#else
+#define CACHE_ENTERA() do { for (unsigned int a_ = 0x80000000; a_ < 0x80002000; a_ += 64) __asm__ volatile("cache 0x14, 0(%0)\n\tcache 0x14, 0(%0)" :: "r"(a_) : "memory"); __asm__ volatile("sync" ::: "memory"); } while (0)
+#define SIN_TLB(f) ((__typeof__(&*(f)))((unsigned int)(f) | 0x80000000))
+#endif
+static __attribute__((noinline)) void atiende(void) {
+    volatile me_box *b = ME_CAJA;
+    unsigned int seq = b->req;
+    if (seq == ME_SEQ) return;
+    ME_SEQ = seq;
+    SYNC();
+    me_step(b);
+    SYNC();
+    b->done = seq;
+}
 void me_main(volatile me_box *b) {
-    unsigned int seq = b->done, repaso = 0;
+    unsigned int seq2 = b->done2, repaso = 0;
 #ifndef ME_HILO
     __asm__ volatile("ctc1 $0, $31");
 #endif
+    ME_CAJA = b;
+    ME_SEQ = b->done;
+    *(unsigned int *)ME_OTROS = 0;      /* al volver de reposo la memoria propia no sirve */
     b->beat = 1;
     while (!b->stop) {
-        if (b->req == seq) {
+        if (b->req2 != seq2) {
+            seq2 = b->req2;
+            SYNC();
+            SIN_TLB(b->fn)(b->arg, ME_OTROS, ME_OTROS_TAM, SIN_TLB(atiende));
+            CACHE_ENTERA();
+            b->done2 = seq2;
+            SYNC();
+        } else if (b->req == ME_SEQ) {
             PAUSE();
             continue;
         }
-        seq = b->req;
-        SYNC();
-        me_step(b);
-        SYNC();
-        b->done = seq;
+        atiende();
     }
     b->stopped = 1;
     SYNC();

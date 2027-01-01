@@ -328,6 +328,7 @@ void spu_cache(void *mem, unsigned int size) {
     int n = size < skip ? 0 : (size - skip) / sizeof(cache_slot);
     ST.slots = (char *)mem + skip;
     g_nslots = n > SEEN ? SEEN : n;
+    g_hand = 0;      /* si la caché nueva es más chica, el turno viejo quedaba afuera y se escribía encima de lo que hay detrás */
     for (unsigned int i = 0; i < SPU_RAM_SIZE / PAGE; i++)
         g_slot_of[i] = NO_SLOT;
     for (int i = 0; i < g_nslots; i++) {

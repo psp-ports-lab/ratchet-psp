@@ -331,6 +331,19 @@ void snd_me_frame(int ready) { if (g_mode == OFF && ready) g_mode = READY; }
 #else
 int snd_me_taken(void) { return BOX->link.taken; }
 int snd_me_live(void) { return g_mode == LIVE; }
+/* Encargos del dibujo: solo con el sonido ya comprobado. Los hace un hilo a la vez. */
+static unsigned int g_seq2;
+int me_libre(void) { return g_mode == LIVE && !BOX->link.asleep; }
+int me_encarga(void (*fn)(void *, unsigned char *, unsigned int, void (*)(void)), void *arg) {
+    volatile me_box *b = BOX;
+    if (!me_libre() || b->done2 != g_seq2) return 0;
+    b->fn = fn; b->arg = arg;
+    __asm__ volatile("sync");
+    b->req2 = ++g_seq2;
+    __asm__ volatile("sync");
+    return 1;
+}
+int me_termino(void) { return BOX->done2 == g_seq2 ? 1 : BOX->link.asleep || g_mode != LIVE ? -1 : 0; }
 void snd_me_inner(const void *p, unsigned int n) { BOX->link.inner_n = n; BOX->link.inner = (unsigned int)p; }
 
 #ifdef ME_HILO
@@ -347,6 +360,7 @@ static void start(void) {
     }
     b->beat = b->stop = b->stopped = 0;
     b->done = b->req = g_seq;
+    b->done2 = b->req2 = ++g_seq2;
     b->link.entry = (unsigned int)me_main;
     b->link.status = 0;
 #ifdef ME_HILO

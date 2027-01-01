@@ -9,7 +9,7 @@ static int palanca_centro(Palanca *q, int lx, int ly, unsigned ahora)
     if (!q->ya) { q->ya = 1; q->tq = ahora; q->px = lx; q->py = ly; q->cx = q->cy = 128; }
     if (abs(lx - q->px) > 2 || abs(ly - q->py) > 2) { q->px = lx; q->py = ly; q->tq = ahora; }
     float r = hypotf(lx - 128, ly - 128); unsigned quieta = ahora - q->tq;
-    if (r < 30) { q->cx = q->cy = 128; if (quieta > 400000 && (lx != 128 || ly != 128)) q->visto = 1; return 0; }      /* 128 128 exacto es que todavía no hay lectura */
+    if (r < (op_zona < 30 ? op_zona - 2 : 30)) { q->cx = q->cy = 128; if (quieta > 400000 && (lx != 128 || ly != 128)) q->visto = 1; return 0; }      /* 128 128 exacto es que todavía no hay lectura */
     if (r >= 75) { if (!q->visto) q->cx = q->cy = 128; q->visto = 1; return 0; }
     if (!q->visto && quieta <= 400000) { q->cx = lx; q->cy = ly; return 0; }      /* mientras decide no camina */
     if (quieta <= (!q->visto ? 0 : r < 40 ? 3000000u : 12000000u)) return 0;

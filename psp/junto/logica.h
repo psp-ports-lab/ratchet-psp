@@ -317,6 +317,43 @@ void log_prueba_f(int q) { if (q >= 10) { ram[0x13de48 + 8] = 1; if (q >= 20) ra
 int log_escena_prueba(int n) { if (n > 14 || !E32(0x137c80 + 0x2afc + n * 592 + 0x11c)) return 0; esc_pide(0x299b68, n, 0); return 1; }
 static void escena_fin(void) { log_escena = 0; E32(0x1517d8) = cd_antes[2]; anota("escena terminada en el cuadro %d", (int)E32(0x16c960 + 0x34)); }
 #endif
+/* Choques con el escenario ya calculados (parches_log.py, tramo V): 128 entradas de 48 palabras. choque_pend: la entrada que falta llenar */
+u32 choque_mem[128 * 48] __attribute__((aligned(64))); u32 choque_pend;
+/* El cielo (cielo.h): corre la función del planeta y anota cada capa con su giro. La cabecera es propia: la del juego estaba entre los gráficos que la lógica no lee. */
+typedef struct { int capa; float m[9]; } CapaC; extern CapaC dib_capa[12]; extern int dib_ncapa, dib_nestrella; extern const u8 *dib_estrella; int dib_capas(void);
+#define CSUST_(a) sust_##a
+#define CSUST(a) CSUST_(a)
+u32 CSUST(CIELO_CAPA)(u32 i) { if (dib_ncapa < 12) { CapaC *c = dib_capa + dib_ncapa++; c->capa = i; for (int k = 0; k < 9; k++) c->m[k] = EF(0x1bdb70 + k / 3 * 16 + k % 3 * 4); } return 0; }
+u32 CSUST(CIELO_ABRE)(void) { return 0; } u32 CSUST(CIELO_CIERRA)(void) { return 0; }
+#ifdef CIELO_ESTRELLAS
+u32 CSUST(CIELO_ESTRELLAS)(void) { if (dib_ncapa < 12) dib_capa[dib_ncapa++].capa = -1; return 0; }
+#endif
+void log_cielo(void)
+{
+#ifdef CIELO_ESTRELLAS
+    static u8 cab[32 + 256 * 32] __attribute__((aligned(16)));
+#else
+    static u8 cab[32] __attribute__((aligned(16)));
+#endif
+    static u8 lista[512] __attribute__((aligned(16))); *(s16 *)(cab + 6) = dib_capas(); *(s16 *)(cab + 10) = 256; *(u32 *)(cab + 28) = cab + 32 - ram; E32(0x1605dc) = cab - ram; dib_ncapa = 0; u32 an = E32(0x161280), tc = sceKernelGetSystemTimeLow(); E32(0x161280) = lista - ram; juego(CIELO_F, 0, 0); tc = sceKernelGetSystemTimeLow() - tc; E32(0x161280) = an;      /* lista propia: en la del juego ya está el marcador de esta imagen */
+    dib_estrella = cab + 32; dib_nestrella = *(s16 *)(cab + 8);
+#ifdef VECIELO      /* prueba: qué capas pide el juego, con qué giro, y cuántas estrellas se ven */
+    static int vc; if (vc++ % 300 == 20) { anota("[cielo] capas %d, estrellas %d, %u us", dib_ncapa, dib_nestrella, (unsigned)tc); for (int i = 0; i < dib_ncapa; i++) anota("[cielo]   %d: %.3f %.3f %.3f | %.3f %.3f %.3f", dib_capa[i].capa, dib_capa[i].m[0], dib_capa[i].m[1], dib_capa[i].m[2], dib_capa[i].m[6], dib_capa[i].m[7], dib_capa[i].m[8]); for (int i = 0; i < dib_nestrella; i += 64) { const u8 *e = dib_estrella + i * 32; const float *f = (const float *)e; anota("[cielo]   estrella %d: tipo %d tex %d mez %d color %08x lugar %.1f %.1f %.1f tam %.2f", i, e[0], e[2], e[3], *(const u32 *)(e + 4), f[4], f[5], f[6], f[7]); } }
+#endif
+}
+#ifdef VEOBJ      /* prueba de los tramos O y Q de parches_log.py: el objeto que elige el bucle corto contra el que deja pasar el original */
+u32 oq_n[2], oq_esp = ~0u;
+#endif
+#ifdef VECHOQUE      /* prueba: compara cada acierto con el cálculo entero. choque_ve: [0] comparados, [1] entrada, [2] distintos, [3] el último distinto; desde la 16, lo recién calculado */
+u32 choque_ve[64] __attribute__((aligned(64))); __asm__(".text\n.set push\n.set noreorder\n.set noat\n.globl choque_compara_asm\nchoque_compara_asm:\n lui $3, %hi(choque_ve)\n addiu $3, $3, %lo(choque_ve)\n lui $2, %hi(choque_mem)\n addiu $2, $2, %lo(choque_mem)\n addiu $1, $3, 64\n lw $5, 104($3)\n beq $5, $0, 9f\n lw $2, 4($3)\n"
+    " beq $2, $0, 9f\n lw $4, 0($3)\n addiu $4, $4, 1\n sw $4, 0($3)\n lw $4, 40($2)\n bne $4, $5, 8f\n lw $4, 32($2)\n lw $15, 32($1)\n bne $4, $15, 8f\n lw $15, 36($1)\n lw $25, 36($2)\n bne $25, $15, 8f\n nop\n beq $4, $0, 3f\n addiu $4, $0, 48\n"
+    "1: addu $15, $1, $4\n addu $25, $2, $4\n lw $15, 0($15)\n lw $25, 0($25)\n bne $15, $25, 8f\n addiu $4, $4, 4\n slti $15, $4, 108\n bne $15, $0, 1b\n nop\n3: addiu $1, $1, 4\n addiu $2, $2, 4\n lw $15, 104($1)\n lw $25, 104($2)\n bne $15, $25, 8f\n addiu $5, $5, -1\n bne $5, $0, 3b\n nop\n9: jr $31\n sw $0, 4($3)\n"
+    "8: lw $4, 8($3)\n addiu $4, $4, 1\n sw $4, 8($3)\n lw $4, 4($3)\n sw $4, 12($3)\n jr $31\n sw $0, 4($3)\n.set pop");
+static void mira_choques(void) { static int p; static u32 a; if (choque_ve[2] != a) { static int k; const u32 *e = (u32 *)choque_ve[3]; if (k++ < 40) anota("CHOQUE distinto (%u): opciones %x, cara %d, lista %d, modo %d", (unsigned)(choque_ve[2] - a), (unsigned)e[6], (int)e[8], (int)e[10], (int)E32(0x15f6a8)); a = choque_ve[2]; }
+    if (++p % 500 == 0) anota("CHOQUES: %u repetidos, %u DISTINTOS", (unsigned)choque_ve[0], (unsigned)choque_ve[2]); }
+#else
+#define mira_choques()
+#endif
 /* Huesos ya calculados (parches_log.py, tramo H): clave de seis palabras, clase otra vez y la matriz desde el byte 64. hueso_pend: la entrada que falta llenar y de dónde */
 u32 hueso_mem[128 * 32] __attribute__((aligned(64))); u32 hueso_pend[4] __attribute__((aligned(16)));
 #ifdef VEHUESOS      /* prueba: compara cada acierto con el cálculo entero. Solo pisa registros de paso */
@@ -355,7 +392,14 @@ static void mira_sec(void) { static int av; if (av > 12) return; for (u32 m = E3
 #else
 #define mira_sec()
 #endif
-u32 log_cuadro(void) { mira_tope(); mira_sec(); u32 a = sceKernelGetSystemTimeLow(); limpia_listas(); E32(0x00179200 + 0x14) = 0;
+u32 log_cuadro(void) {
+#ifdef DEMORA      /* prueba: cambia solo el tiempo, para saber si una diferencia viene del código o de la velocidad */
+    for (volatile int z = 0; z < DEMORA; z++) ;
+#endif
+#ifdef VEOBJ
+    { extern u32 oq_n[2]; static int k; if (++k % 1000 == 0) anota("[objetos] iguales %u distintos %u", (unsigned)oq_n[0], (unsigned)oq_n[1]); }
+#endif
+    mira_tope(); mira_sec(); u32 a = sceKernelGetSystemTimeLow(); limpia_listas(); E32(0x00179200 + 0x14) = 0;
 #ifdef PONNAN      /* prueba: quita el valor a la posición de Ratchet cada tantos pasos */
     { static int n; if (++n % PONNAN == 0) E32(HEROE) = 0x7FC00000; }
 #endif
@@ -374,7 +418,7 @@ u32 log_cuadro(void) { mira_tope(); mira_sec(); u32 a = sceKernelGetSystemTimeLo
 #endif
     { u32 md = E32(0x15f6a8); if (md == 2 || md == 6) { if (!setjmp(vuelta)) llama_ps2(md == 2 ? 0x29a300 : 0x291868, 0, 0); if (E32(0x15f6a8) != md) escena_fin(); mira_salto(); return sceKernelGetSystemTimeLow() - a; } }
 #endif
-    if (!setjmp(vuelta)) llama_ps2(ENTRADA, 0, 0); mira_salto(); mira_heroe(); mira_animacion(); { static u32 mh; if (E32(0x15f6a8) != mh) { mh = E32(0x15f6a8); memset(hueso_mem, 0, sizeof hueso_mem); } } mira_huesos(); mira_puertas(); log_dialogo = E32(0x00179200 + 0x14);
+    if (!setjmp(vuelta)) llama_ps2(ENTRADA, 0, 0); mira_salto(); mira_heroe(); mira_animacion(); { static u32 mh; if (E32(0x15f6a8) != mh) { mh = E32(0x15f6a8); memset(hueso_mem, 0, sizeof hueso_mem); memset(choque_mem, 0, sizeof choque_mem); } } mira_huesos(); mira_choques(); mira_puertas(); log_dialogo = E32(0x00179200 + 0x14);
 #ifdef MENU
     if (E32(0x15f6a8) != 2 && !esc_f)      /* tras una escena lo sigue el juego; tras un video, aqui */
 #endif
@@ -616,7 +660,11 @@ void log_hud_arma(void)
 }
 void log_menu_listo(void) { E32(0x161280) = log_cadena[0]; }
 #endif
-void log_vuelve(void) { copia_punto(0);
+/* Los planetas abiertos no se pierden al morir, como en la PS2: el punto de control puede ser de antes de abrirlos */
+void log_vuelve(void) { u8 ab[20]; memcpy(ab, ram + 0x13de48, 20); copia_punto(0);
+#ifdef MENU
+    for (int i = 1; i < 19; i++) if (ab[i] && !ram[0x13de48 + i]) { juego(0x261848, i, 0); anota("el planeta %d sigue abierto", i); }
+#endif
 #ifdef MENU
     esc_f = 0; log_escena = 0;
 #endif
@@ -700,6 +748,9 @@ void log_charla(int clase, u32 *b)
 #endif
 #ifdef BOTS
 #include "bot.h"
+#endif
+#ifdef HISTORIA
+#include "historia.h"
 #endif
 /* Volver a un planeta: ver regreso.h. `mem` es memoria prestada de `tam` bytes. */
 #define REG_BASE E32(0x160098)

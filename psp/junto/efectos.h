@@ -93,6 +93,8 @@ static int re_tira(const VTira *v, int nv, const u16 *ix, int n, int doble)
 #ifdef AGUA
 #include AGUA
 #endif
+/* Con 16 bits el GE suma el tramado en cada pasada: con diez chispas encimadas quedaba un tablero de ajedrez en vez de fuego. */
+static void tramado(int si) { if (psm == GU_PSM_8888) return; if (si) sceGuEnable(GU_DITHER); else sceGuDisable(GU_DITHER); }
 static void suelta_efectos(void)
 {
     static const float ID[12] = { 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0 }; modelo(ID); sceGuDisable(GU_FOG); sceGuDisable(GU_ALPHA_TEST); sceGuEnable(GU_BLEND); sceGuEnable(GU_TEXTURE_2D); sceGuDepthMask(1); sceGuEnable(GU_FRAGMENT_2X); sceGuTexFunc(GU_TFX_MODULATE, GU_TCC_RGBA);
@@ -152,11 +154,11 @@ static void efectos(void)
         u32 a = 0x16eb40 + i * 32; const float *g = RF(a); if (*(s16 *)&R8(a + 16) <= 0) continue; float d = hondo(g), dd = d < 2 ? 2 : d > 18 ? 18 : d; if (d < .3f) continue; int al = *(s16 *)&R8(a + 18);
         de_frente(nep + 19, 1, alfa2((u32)al << 24 | 0x808080, 1), g, g[7] * (al + 16) * (1 / 64.f) * (24 - dd) * .7071f * (480 / 512.f) * d * TX / 240, g[6] + .7853982f);
     }
-    dib_efectos = ncj; if (!ncj) { tiras(); return; }
+    dib_efectos = ncj; if (!ncj) { tramado(0); tiras(); tramado(1); return; }
 #ifdef ROBOT
     /* prueba: qué clase de efecto hay en esta imagen, para fotografiar cada una */
     dib_clase = 0; if (n1 - n0 > 30) dib_clase |= 1; for (int z = 0; z < 3; z++) { if (cab_e[z][nep + 20] >= 0 || cab_e[z][nep + 12] >= 0) dib_clase |= 2; if (cab_e[z][nep + 14] >= 0 || cab_e[z][nep + 23] >= 0) dib_clase |= 4; if (cab_e[z][nep + 11] >= 0) dib_clase |= 8; } if (cab_e[1][nep + 19] >= 0) dib_clase |= 16; if (cab_e[1][nep + 21] >= 0 || cab_e[0][nep + 21] >= 0) dib_clase |= 32;
     for (int i = 0; i < log_ncuadros; i++) { static u8 av[64]; const Cuadro *q = log_cuadros + i; if (!av[q->tex]) { av[q->tex] = 1; anota("cuadro: textura %d, mezcla %d, color %08x", q->tex, q->mez, (unsigned)q->c[0]); } }
 #endif
-    suelta_efectos(); tiras();
+    tramado(0); suelta_efectos(); tiras(); tramado(1);
 }

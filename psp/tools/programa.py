@@ -1,6 +1,6 @@
 """programa.py N : traduce a ensamblador de PSP el código del planeta N (work/nN). Corre desde la carpeta que tiene psp/, ref/openrac/ y work/, con la memoria del planeta en
 work/ramN.bin y work/vumN.bin (las deja psp/arranque) y los números medidos de perfiles.zip ya sacados a work/."""
-import sys, os, struct, subprocess, shutil
+import sys, os, re, struct, subprocess, shutil
 import numpy as np
 sys.path.insert(0, 'psp/tools')
 from direcciones import Mapa, tabla
@@ -16,10 +16,10 @@ if n:
     m = Mapa(TSV, 'work/ram0.bin', RAM, n); o = [a if a < 0x15ed80 else m.codigo(a) for a in (int(x, 16) for x in open('work/hw.txt').read().split())]
     open(D + '/hw0.txt', 'w').write('\n'.join('%x' % x for x in o if x)); open(T + '/hw.txt', 'w').write(py(D + '/tools/especiales.py', RAM, D + '/funciones.txt', '%x' % ini, '%x' % fin, D + '/hw0.txt'))
     shutil.copy('psp/tools/vu_mano.py', D + '/tools/'); tr, pa, fu = D + '/tools/traduce.py', D + '/tools/parches.py', D + '/funciones.txt'
-else: tr, pa, fu = 'psp/tools/traduce.py', 'psp/tools/parches.py', 'work/funciones.txt'; shutil.copy('work/hw.txt', T)
+else: tr, pa, fu = 'psp/tools/traduce.py', 'psp/tools/parches.py', 'work/funciones.txt'; open(T + '/hw.txt', 'w').write(py('psp/tools/especiales.py', RAM, 'work/funciones.txt', '15ed80', '3f0000', 'work/hw.txt'))      # lo visto al simular más lo que se encuentra leyendo el código
 print(py(pa, RAM, D + '/p1.s', MUERTE='1'), py('psp/tools/parches_log.py', RAM, D + '/p2.s'))
 open(D + '/parches.s', 'w', encoding='utf-8', newline='\n').write('\n'.join(open(D + '/' + x, encoding='utf-8').read() for x in ('p1.s', 'p2.s')))
 ret = next((l.split(':', 1)[1].strip() for l in open('work/masret.txt') if l.startswith('%d:' % n)), ''); A = os.path.abspath
-print(py(A(tr), A(RAM), A('work/visto_n%d.npy' % n), A(fu), A('work/vum%d.bin' % n), 'codigo.s', A(D + '/parches.s'), cwd=T, MENU='1', MUERTE='1', TODO='1', MAS_RET=ret, MAS_ENV={1: '2afd00', 13: '2a6608'}.get(n, ''), ORDEN=A('work/orden%d.txt' % n)))
+print(py(A(tr), A(RAM), A('work/visto_n%d.npy' % n), A(fu), A('work/vum%d.bin' % n), 'codigo.s', A(D + '/parches.s'), cwd=T, MENU='1', MUERTE='1', TODO='1', MAS_RET=ret, CIELO=' '.join(re.findall(r'^#define CIELO_\w+ (?:0x)?([0-9a-f]+)', open('psp/junto/nivel_%d.h' % n, encoding='utf-8').read(), re.M)), MAS_ENV={1: '2afd00', 13: '2a6608'}.get(n, ''), ORDEN=A('work/orden%d.txt' % n)))
 print(py('psp/tools/pospase.py', T + '/codigo.s', D + '/codigo.S'))
 print('sin traducir', open(D + '/codigo.S').read().count('jal no_traducida'))
