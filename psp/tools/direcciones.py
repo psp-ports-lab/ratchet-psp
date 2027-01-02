@@ -2,7 +2,7 @@
 """Mapa de direcciones de Veldin a otro nivel: cada nivel trae el mismo motor, pero en otro sitio.
   direcciones.py functions.tsv ram0.bin ramN.bin N salida.json
 Código: la tabla de funciones de la decomp. Datos: se comparan los operandos (lui + inmediato, y gp + inmediato) de cada función compartida."""
-import sys,json,struct
+import sys,json
 from collections import Counter,defaultdict
 import numpy as np
 def tabla(ruta,n):
